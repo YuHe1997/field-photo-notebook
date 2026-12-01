@@ -1,6 +1,6 @@
 // 遺址鑽探記錄表: one table per hole, one hole per page, laid out like the 北港 / 南科 blank template.
 import {zipStore,xmlText} from './docx.js';
-import {validateHole,sortHoles,holeDepth,colorText,drillingDate} from './drilling-form.js';
+import {validateHole,sortHoles,holeDepth,colorText,drillingDate,outputNotes} from './drilling-form.js';
 const XML='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REL='http://schemas.openxmlformats.org/package/2006/relationships';
@@ -30,7 +30,7 @@ export async function drillingDocx(holes,{photos=new Map()}={}){
   return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="土芯照${id}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="image${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
  }
  function table(hole,index){
-  const layers=hole.layers.length?hole.layers:[null],photo=photos.get(hole.id);
+  const layers=hole.layers.length?hole.layers:[null],notes=outputNotes(hole),photo=photos.get(hole.id);
   const rows=[
    row(278,[cell(0,5,label('遺址鑽探記錄表',{jc:'center',pageBreak:index>0}),{center:true})]),
    row(408,[cell(0,3,label('遺址名稱：'+hole.siteName)),cell(3,2,label('鑽探日期：'+drillingDate(hole.workDay)))]),
@@ -38,7 +38,7 @@ export async function drillingDocx(holes,{photos=new Map()}={}){
    row(360,[cell(0,3,label(`地表下鑽探深度：${holeDepth(hole)}cm`)),cell(3,2,label(''))]),
    row(336,[cell(0,3,label('標準高：　　m')),cell(3,2,label('海拔高度：　　m'))]),
    row(20,[cell(0,1,label('地表下深度（cm）',{jc:'center'})),cell(1,1,label('土色',{jc:'center'})),cell(2,2,label('土質',{jc:'center'})),cell(4,1,label('備註',{jc:'center'}),{center:true})]),
-   ...layers.map(l=>row(1134,[cell(0,1,body(l?`${l.from}~${l.to}`:''),{center:true}),cell(1,1,body(l?colorText(l.color):''),{center:true}),cell(2,2,body(l?.soil??''),{center:true}),cell(4,1,body(l?.note??'','both'),{center:true})])),
+   ...layers.map((l,i)=>row(1134,[cell(0,1,body(l?`${l.from}~${l.to}`:''),{center:true}),cell(1,1,body(l?colorText(l.color):''),{center:true}),cell(2,2,body(l?.soil??''),{center:true}),cell(4,1,body(notes[i],'both'),{center:true})])),
    row(491,[cell(0,5,label('土芯照',{jc:'center'}),{center:true})]),
    row(1134,[cell(0,5,paragraph(photo?picture(photo):'',{jc:'center'}),{center:true})],{cantSplit:true})
   ];

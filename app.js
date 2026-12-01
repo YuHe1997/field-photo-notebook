@@ -7,8 +7,9 @@ import {shanhuaDocx} from './shanhua-docx.js';
 import {getShanhuaFile,saveShanhuaFile,removeShanhuaFile} from './shanhua-store.js';
 import {PROJECTS,PROJECT_KINDS,projectsOfKind,usesGroups,projectTabs,ALL_TABS,DEFAULT_PROJECT,projectOf,projectInfo,projectKey,daysKey,monitoringDraftKey,backupRecord,restoreProjectRecords,numberIdentity} from './projects.js';
 import {getHoles,getAllHoles,addHoles,putHole,deleteHole} from './drilling-store.js';
-import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,appendPhrase,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,corePhotoFileStems} from './drilling-form.js';
+import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,previousHole,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,corePhotoFileStems} from './drilling-form.js';
 import {drillingDocx} from './drilling-docx.js';
+import {SLOT,SEED_CATEGORIES,SURFACE_SEEDS,END_REASON_SEEDS,fillDepth,followDepth,firstSlot,appendPhrase,insertPhrase} from './drilling-phrases.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
@@ -1110,7 +1111,7 @@ function advancedExport(id){const other=document.createElement('details');other.
 const DRILLING_SITE_KEY='field-drilling-site-name',DRILLING_OPEN_KEY='field-drilling-open-hole',DRILLING_FOLDER_KEY='field-drilling-drive-folder-target';
 const drillingDraftKey=id=>'field-drilling-layer-draft-v1-'+id;
 const emptyLayerForm=()=>({index:null,to:'',color:null,soil:'',note:'',otherSoil:false});
-let drillingProject=null,drillingHoles=[],drillingOpenId=null,drillingForm=emptyLayerForm(),drillingWorking=false,drillingGeneration=0,drillingSaving=Promise.resolve(),drillingSaveError=null,drillingPendingSaves=0,drillingExportChoice=new Map(),drillingListKey='',munsellPage='10YR';
+let drillingProject=null,drillingHoles=[],drillingOpenId=null,drillingForm=emptyLayerForm(),drillingWorking=false,drillingGeneration=0,drillingSaving=Promise.resolve(),drillingSaveError=null,drillingPendingSaves=0,drillingExportChoice=new Map(),drillingListKey='',munsellPage='10YR',drillingPhraseCategory=null,drillingNoteCaret=null;
 const drillingHole=()=>drillingHoles.find(h=>h.id===drillingOpenId)||null;
 const drillingSay=message=>{$('drillingStatus').textContent=message;$('drillingListStatus').textContent=drillingOpenId?'':message;};
 const holeName=h=>h.holeNo||'（未填孔號）';
@@ -1134,12 +1135,16 @@ function buildDrillingUI(){
  const form=el('form','drillingForm');form.noValidate=true;form.onsubmit=e=>e.preventDefault();editor.append(form);
  const basics=document.createElement('fieldset');basics.append(text('legend','孔基本資料'));form.append(basics);
  const holeNo=field(basics,'drillingHoleNo','孔號'),site=field(basics,'drillingSiteName','遺址名稱'),day=field(basics,'drillingWorkDay','鑽探日期','date');
+ function factField(id,label){const wrap=el('div','','','drilling-fact'),row=text('label',label),input=document.createElement('input');row.className='drilling-fact-field';input.type='text';input.id=id;input.maxLength=200;input.autocomplete='off';row.append(input);const chips=el('div',id+'Chips','','drilling-chips drilling-chips-scroll');chips.setAttribute('role','group');chips.setAttribute('aria-label',label+'常用');wrap.append(row,chips);basics.append(wrap);return input;}
+ const surface=factField('drillingSurface','地表現況'),endReason=factField('drillingEndReason','終孔原因');
+ surface.addEventListener('input',()=>editHoleFact({surface:surface.value.trim()}));endReason.addEventListener('input',()=>editHoleFact({endReason:endReason.value.trim()}));
  holeNo.maxLength=20;holeNo.autocomplete='off';holeNo.setAttribute('autocapitalize','characters');site.maxLength=100;site.autocomplete='off';
  holeNo.addEventListener('input',()=>editDrillingHole({holeNo:holeNo.value.trim()}));
  site.addEventListener('input',()=>{try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_SITE_KEY,currentProject),site.value.trim());}catch{}editDrillingHole({siteName:site.value.trim()});});
  day.addEventListener('input',()=>{if(validDay(day.value))editDrillingHole({workDay:day.value});else drillingSay('請選擇鑽探日期');});
  const layers=document.createElement('fieldset');layers.append(text('legend','分層'),el('p','drillingDepth'),el('ol','drillingLayers'));form.append(layers);
  const layerForm=el('fieldset','drillingLayerForm');layerForm.append(el('legend','drillingLayerLegend','新增一層'),el('p','drillingLayerStart'));form.append(layerForm);
+ const copy=el('div','drillingCopyRow','','drilling-copy-row');copy.append(button('drillingCopyAbove','複製上一層',()=>copyLayerFrom('above')),button('drillingCopyPrevHole','複製上一孔同層',()=>copyLayerFrom('previousHole')));layerForm.append(copy);
  const to=field(layerForm,'drillingLayerTo','底部深度（cm）');to.inputMode='numeric';to.pattern='[0-9]*';to.enterKeyHint='done';to.autocomplete='off';
  to.parentElement.className='drilling-depth-field';to.addEventListener('input',()=>{drillingForm.to=to.value;saveLayerDraft();});
  to.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();to.blur();}});
@@ -1147,8 +1152,15 @@ function buildDrillingUI(){
  const soil=chipGroup(layerForm,'drillingSoilChips','土質'),other=document.createElement('input');other.type='text';other.id='drillingSoilOther';other.placeholder='輸入其他土質';other.maxLength=40;other.setAttribute('aria-label','其他土質');other.hidden=true;soil.append(other);
  other.addEventListener('input',()=>{drillingForm.soil=other.value;saveLayerDraft();});
  const note=field(layerForm,'drillingLayerNote','備註','textarea');note.rows=2;note.maxLength=2000;
- note.addEventListener('input',()=>{drillingForm.note=note.value;saveLayerDraft();});
- chipGroup(layerForm,'drillingNoteChips','常用備註（點一下加入，左右滑看更多）').querySelector('.drilling-chips').classList.add('drilling-chips-scroll');
+ const trackCaret=()=>{drillingNoteCaret=note.selectionStart>=note.value.length?null:note.selectionStart;};
+ note.addEventListener('input',()=>{drillingForm.note=note.value;trackCaret();saveLayerDraft();});
+ for(const type of ['click','keyup','select'])note.addEventListener(type,trackCaret);
+ // Enter jumps to the next blank a phrase left, so 「__至__公分」 is: type, Enter, type.
+ note.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const slot=firstSlot(note.value);if(slot){e.preventDefault();note.setSelectionRange(...slot);}});
+ const picker=el('div','drillingPhrasePicker','','drilling-chip-group');
+ const tabs=el('div','drillingPhraseTabs','','drilling-chips drilling-chips-scroll drilling-phrase-tabs'),chips=el('div','drillingNoteChips','','drilling-chips drilling-chips-scroll');
+ tabs.setAttribute('role','group');tabs.setAttribute('aria-label','備註片語分類');chips.setAttribute('role','group');chips.setAttribute('aria-label','備註片語（點一下加入，左右滑看更多）');
+ picker.append(tabs,chips);layerForm.append(picker);
  const layerActions=el('div','','','drilling-layer-actions');layerActions.append(button('drillingAddLayer','加入此層',()=>runDrilling(submitLayer)),button('drillingCancelLayer','取消編輯',()=>{drillingForm=emptyLayerForm();saveLayerDraft();renderDrillingEditor();}));layerForm.append(layerActions);
  const core=el('div','drillingCore','','drilling-core'),coreInput=document.createElement('input');coreInput.type='file';coreInput.accept='image/*';coreInput.setAttribute('capture','environment');coreInput.id='drillingCoreInput';coreInput.className='drilling-file-input';coreInput.tabIndex=-1;coreInput.setAttribute('aria-hidden','true');
  const preview=document.createElement('div');preview.id='drillingCorePreview';
@@ -1193,6 +1205,7 @@ function hydrateDrillingUI(){
 }
 // Every change is written at once; writes queue in order so the last edit wins.
 function saveDrillingHole(next){
+ const before=drillingHoles.find(h=>h.id===next.id);if(before)next={...next,endReason:followDepth(next.endReason,holeDepth(before),holeDepth(next))};
  const hole=validateHole({...next,updatedAt:Date.now()});
  drillingHoles=drillingHoles.some(h=>h.id===hole.id)?drillingHoles.map(h=>h.id===hole.id?hole:h):[...drillingHoles,hole];
  drillingPendingSaves++;
@@ -1256,7 +1269,8 @@ function renderDrillingSummary(){const hole=drillingHole();if(hole)$('drillingHo
 function renderDrillingEditor(){
  const hole=drillingHole();if(!hole)return;
  renderDrillingSummary();
- for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay']])if(document.activeElement!==$(id))$(id).value=hole[key];
+ for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay'],['drillingSurface','surface'],['drillingEndReason','endReason']])if(document.activeElement!==$(id))$(id).value=hole[key];
+ renderHoleFacts(hole);
  $('drillingDepth').textContent=hole.layers.length?`共 ${hole.layers.length} 層，目前深度 ${holeDepth(hole)} cm`:'尚無分層。';
  const list=$('drillingLayers');list.replaceChildren();
  hole.layers.forEach((l,i)=>{
@@ -1283,10 +1297,13 @@ function colorSwatch(color){const s=text('span','');s.className='drilling-swatch
 function chipButton(label,pressed,onclick){const b=text('button',label);b.type='button';b.className='drilling-chip';b.setAttribute('aria-pressed',String(pressed));b.onclick=onclick;return b;}
 function renderLayerForm(){
  const hole=drillingHole(),f=drillingForm,editing=f.index!==null,{from,max}=layerRange(hole.layers,editing?f.index:hole.layers.length);
- $('drillingLayerLegend').textContent=editing?`編輯第 ${f.index+1} 層`:`新增第 ${hole.layers.length+1} 層`;
- $('drillingLayerStart').textContent=`起始深度 ${from} cm（自動接上一層）`+(max!==Infinity?`；底部需小於 ${max} cm`:'');
+ $('drillingLayerLegend').textContent=(editing?`編輯第 ${f.index+1} 層`:`新增第 ${hole.layers.length+1} 層`)+` · 自 ${from} cm 起`;
+ $('drillingLayerStart').textContent=max!==Infinity?`底部需小於 ${max} cm`:'';$('drillingLayerStart').hidden=max===Infinity;
  if(document.activeElement!==$('drillingLayerTo'))$('drillingLayerTo').value=f.to;$('drillingLayerTo').placeholder=`大於 ${from}`;
- if(document.activeElement!==$('drillingLayerNote'))$('drillingLayerNote').value=f.note;
+ const noteBox=$('drillingLayerNote');if(document.activeElement!==noteBox&&noteBox.value!==f.note){noteBox.value=f.note;drillingNoteCaret=null;}
+ const index=editing?f.index:hole.layers.length,above=hole.layers[index-1],prev=previousHole(drillingHoles,hole);
+ $('drillingCopyAbove').hidden=!above;$('drillingCopyPrevHole').hidden=!prev?.layers[index];$('drillingCopyRow').hidden=!above&&!prev?.layers[index];
+ if(prev)$('drillingCopyPrevHole').setAttribute('aria-label',`複製上一孔 ${holeName(prev)} 第 ${index+1} 層`);
  const update=()=>{saveLayerDraft();renderLayerForm();};
  const colors=choices(drillingHoles,'color').slice(0,6);if(f.color&&!colors.some(c=>c.notation===f.color.notation))colors.push(f.color);
  $('drillingColorChips').replaceChildren(...colors.map(c=>{const b=chipButton(c.notation,f.color?.notation===c.notation,()=>{f.color=f.color?.notation===c.notation?null:c;update();});b.title=colorText(c);b.setAttribute('aria-label',colorText(c));b.prepend(colorSwatch(c));return b;}),chipButton('色票…',false,openMunsell));
@@ -1294,7 +1311,10 @@ function renderLayerForm(){
  const soils=choices(drillingHoles,'soil');f.otherSoil=f.otherSoil||(!!f.soil&&!soils.includes(f.soil));
  $('drillingSoilChips').replaceChildren(...soils.map(s=>chipButton(s,!f.otherSoil&&f.soil===s,()=>{f.otherSoil=false;f.soil=f.soil===s?'':s;update();})),chipButton('其他…',f.otherSoil,()=>{f.otherSoil=!f.otherSoil;f.soil='';update();if(f.otherSoil)$('drillingSoilOther').focus();}));
  $('drillingSoilOther').hidden=!f.otherSoil;if(document.activeElement!==$('drillingSoilOther'))$('drillingSoilOther').value=f.otherSoil?f.soil:'';
- $('drillingNoteChips').replaceChildren(...choices(drillingHoles,'note').slice(0,12).map(phrase=>chipButton(phrase,false,()=>{f.note=appendPhrase(f.note,phrase);$('drillingLayerNote').value=f.note;saveLayerDraft();})));
+ const own={name:'本案常用',phrases:choices(drillingHoles,'note').slice(0,20)},categories=[own,...SEED_CATEGORIES];
+ const category=categories.find(c=>c.name===drillingPhraseCategory)||(own.phrases.length?own:SEED_CATEGORIES[0]);
+ $('drillingPhraseTabs').replaceChildren(...categories.map(c=>chipButton(c.name,c===category,()=>{drillingPhraseCategory=c.name;renderLayerForm();$('drillingNoteChips').scrollLeft=0;})));
+ $('drillingNoteChips').replaceChildren(...category.phrases.length?category.phrases.map(phrase=>chipButton(phrase,false,()=>addNotePhrase(phrase))):[text('span','加入幾層後，這裡會列出本案寫過的句子')]);
  $('drillingAddLayer').textContent=editing?'儲存此層':'加入此層';$('drillingCancelLayer').hidden=!editing;
  $('drillingLayers').querySelectorAll('.drilling-layer').forEach((item,i)=>{item.dataset.editing=String(f.index===i);});
 }
@@ -1325,8 +1345,32 @@ function editDrillingLayer(index){
  drillingForm={index,to:String(l.to),color:l.color,soil:l.soil,note:l.note,otherSoil:!!l.soil&&!choices(drillingHoles,'soil').includes(l.soil)};
  saveLayerDraft();renderDrillingEditor();$('drillingLayerForm').scrollIntoView({block:'start'});
 }
+// Fills the draft only; the user still checks it and taps 加入此層. The depth is never copied.
+function copyLayerFrom(source){
+ const hole=drillingHole(),f=drillingForm,index=f.index??hole.layers.length;
+ const from=source==='above'?hole.layers[index-1]:previousHole(drillingHoles,hole)?.layers[index];if(!from)return;
+ drillingForm={...f,color:from.color,soil:from.soil,note:from.note,otherSoil:!!from.soil&&!choices(drillingHoles,'soil').includes(from.soil)};
+ saveLayerDraft();renderLayerForm();drillingSay(`已複製${source==='above'?'上一層':`上一孔 ${holeName(previousHole(drillingHoles,hole))} 第 ${index+1} 層`}的土色、土質、備註；請輸入底部深度後按「${f.index===null?'加入此層':'儲存此層'}」`);
+}
+function addNotePhrase(phrase){
+ const box=$('drillingLayerNote'),r=insertPhrase(drillingForm.note,phrase,drillingNoteCaret);
+ drillingForm.note=r.note;box.value=r.note;drillingNoteCaret=r.caret>=r.note.length?null:r.caret;saveLayerDraft();
+ if(r.select){box.focus({preventScroll:true});box.setSelectionRange(...r.select);}
+}
+function renderHoleFacts(hole){
+ const depth=holeDepth(hole);
+ $('drillingSurfaceChips').replaceChildren(...SURFACE_SEEDS.map(s=>chipButton(s,hole.surface.includes(s),()=>{const h=drillingHole();if(!h.surface.includes(s))setHoleFact('drillingSurface','surface',appendPhrase(h.surface,s));})));
+ $('drillingEndReasonChips').replaceChildren(...END_REASON_SEEDS.map(t=>{const v=fillDepth(t,depth);return chipButton(v,hole.endReason===v,()=>setHoleFact('drillingEndReason','endReason',v));}));
+}
+function editHoleFact(patch){editDrillingHole(patch);const hole=drillingHole();if(hole)renderHoleFacts(hole);}
+// A depth-less hole leaves 「__」 in the end reason: select it so the user types the depth.
+function setHoleFact(id,key,value){
+ const input=$(id);input.value=value;editHoleFact({[key]:value});
+ const slot=firstSlot(value);if(slot){input.focus();input.setSelectionRange(...slot);}
+}
 async function submitLayer(){
  const hole=drillingHole(),f=drillingForm,index=f.index??hole.layers.length;
+ const blank=firstSlot(f.note);if(blank){const box=$('drillingLayerNote');box.focus();box.setSelectionRange(...blank);throw Error(`備註還有「${SLOT}」沒填，請輸入數字或刪掉`);}
  const layers=putLayer(hole.layers,index,{to:parseDepth(f.to),color:f.color,soil:f.soil.trim(),note:f.note.trim()});
  await saveDrillingHole({...hole,layers});
  const saved=layers[index];drillingForm=emptyLayerForm();saveLayerDraft();renderDrilling();

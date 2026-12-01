@@ -1,10 +1,10 @@
 // Per-hole drilling record (逐孔鑽探紀錄). Pure: no DOM, no storage.
 // A layer's `from` is always the previous layer's `to` (first = 0); every write re-derives it, so the two cannot drift.
 import {validDay} from './core.js';
+import {noteClauses,joinSentences} from './drilling-phrases.js';
 export class DrillingInputError extends Error{constructor(message){super(message);this.name='DrillingInputError';}}
 export const HOLE_STATUSES=Object.freeze(['drilling','done']);
 export const DEFAULT_SOILS=Object.freeze(['粉砂土','粉砂壤土','細砂土','砂土','砂質壤土','壤土','黏壤土','黏土','粉砂黏土','礫石']);
-export const NOTE_SEEDS=Object.freeze(['同上層']);
 const MAX_DEPTH=100000;
 const fail=message=>{throw new DrillingInputError(message);};
 const text=(value,max,label)=>typeof value==='string'&&value.length<=max?value:fail(label+'格式無效');
@@ -61,6 +61,8 @@ function checkCorePhotos(raw){
  if(!Array.isArray(ids)||ids.length>MAX_CORE_PHOTOS||ids.some(id=>typeof id!=='string'||!id||id.length>100)||new Set(ids).size!==ids.length)fail('土芯照格式無效');
  return [...ids];
 }
+// surface (地表現況) and endReason (終孔原因) are hole facts; records older than them read as ''.
+const holeFact=(value,label)=>value===undefined?'':text(value,200,label);
 export function validateHole(raw){
  if(!raw||typeof raw!=='object')fail('鑽探孔格式無效');
  const id=text(raw.id,100,'孔識別碼');if(!id)fail('孔識別碼格式無效');
@@ -68,7 +70,7 @@ export function validateHole(raw){
  if(!Array.isArray(raw.layers))fail('分層格式無效');
  if(!HOLE_STATUSES.includes(raw.status))fail('孔狀態格式無效');
  for(const key of ['createdAt','updatedAt'])if(!Number.isFinite(raw[key]))fail('時間格式無效');
- return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
+ return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
 }
 // Holes from a TAR backup: every one valid and new, or the restore writes nothing. A backup without the field (older than Release 58) restores no holes.
 export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
@@ -83,7 +85,7 @@ export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
   seen.add(hole.id);return hole;
  });
 }
-export const newHole=({id,projectId,holeNo,workDay,siteName,now})=>validateHole({id,projectId,holeNo,workDay,siteName,layers:[],status:'drilling',corePhotoIds:[],createdAt:now,updatedAt:now});
+export const newHole=({id,projectId,holeNo,workDay,siteName,now})=>validateHole({id,projectId,holeNo,workDay,siteName,surface:'',endReason:'',layers:[],status:'drilling',corePhotoIds:[],createdAt:now,updatedAt:now});
 
 export const compareHoles=(a,b)=>a.holeNo.localeCompare(b.holeNo,'en',{numeric:true})||a.createdAt-b.createdAt;
 export const sortHoles=holes=>[...holes].sort(compareHoles);
@@ -95,16 +97,10 @@ export function duplicateHoleNos(holes){
 export const colorText=color=>color?`${color.notation} ${color.name}`.trim():'';
 export const drillingDate=day=>validDay(day)?day.replaceAll('-','/'):fail('鑽探日期格式無效');
 
-// Note phrases are the clauses of saved notes, so chips offer what this project actually writes.
-export const notePhrases=note=>note.split(/[，,。；;\n]+/).map(s=>s.trim()).filter(s=>s&&s.length<=24);
-export function appendPhrase(note,phrase){
- const head=note.trimEnd();
- return !head?phrase:/[，,。；;、\n]$/.test(head)?head+phrase:head+'，'+phrase;
-}
 const USAGE=Object.freeze({
  color:{items:l=>l.color?[l.color]:[],key:c=>c.notation,seeds:[]},
  soil:{items:l=>l.soil.trim()?[l.soil.trim()]:[],key:s=>s,seeds:DEFAULT_SOILS},
- note:{items:l=>notePhrases(l.note),key:s=>s,seeds:NOTE_SEEDS}
+ note:{items:l=>noteClauses(l.note),key:s=>s,seeds:[]}
 });
 // Most used first; ties go to the most recently used. Derived from saved holes only.
 export function rankUsage(holes,field){
@@ -120,9 +116,23 @@ export function choices(holes,field){
  return [...ranked,...spec.seeds.filter(s=>!keys.has(spec.key(s)))];
 }
 
+// The previous hole in hole-number order: the source for 「複製上一孔同層」.
+export function previousHole(holes,hole){
+ const sorted=sortHoles(holes),i=sorted.findIndex(h=>h.id===hole.id);
+ return i>0?sorted[i-1]:null;
+}
+// Layer notes as staff wrote them before the hole fields existed: 地表現況 leads the first note, 終孔原因 ends the last.
+// A hole with no layers still yields one (empty-layer) note so the facts are not lost.
+export function outputNotes(hole){
+ const notes=hole.layers.length?hole.layers.map(l=>l.note):[''];
+ notes[0]=joinSentences(hole.surface,notes[0]);
+ notes[notes.length-1]=joinSentences(notes.at(-1),hole.endReason);
+ return notes;
+}
+
 const csvCell=value=>/[",\r\n]/.test(value)?`"${value.replaceAll('"','""')}"`:value;
 export function holesCsv(holes,photoLabel=()=>''){
- const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號'],...sortHoles(holes).map(h=>[h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoIds.map(photoLabel).join('、')])];
+ const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號','地表現況','終孔原因'],...sortHoles(holes).map(h=>[h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoIds.map(photoLabel).join('、'),h.surface,h.endReason])];
  return '﻿'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
 
