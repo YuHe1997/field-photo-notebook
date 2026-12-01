@@ -149,6 +149,23 @@ export async function verifyFolder(id){
   return file;
  }catch(e){if(e.kind==='api'&&/回報 (403|404)/.test(e.message))throw new DriveError('api','無法存取此資料夾（403/404）。請確認目前 Google 帳號擁有資料夾的編輯權限，並已允許 App 存取 Google Drive。');throw e;}
 }
+// Metadata part, then the bytes as contentType (Drive converts when meta.mimeType differs).
+async function uploadMultipart(meta,blob,contentType,fields){
+ const boundary=`fieldPhotoNotebook_${crypto.randomUUID().replaceAll('-','')}`;
+ const body=new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,blob,`\r\n--${boundary}--\r\n`]);
+ return api(`https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=${fields}&supportsAllDrives=true`,{
+  method:'POST',headers:{'Content-Type':`multipart/related; boundary=${boundary}`},body
+ });
+}
+// Keeps the file as-is (a .docx stays Word, not converted); permissions are inherited from the folder.
+export async function uploadFile(blob,name,folderId,mime=blob.type||'application/octet-stream'){
+ if(!blob)throw new DriveError('input','缺少要上傳的檔案');
+ if(!folderId)throw new DriveError('input','請先選擇雲端資料夾。');
+ await verifyFolder(folderId);
+ const file=await uploadMultipart({name,mimeType:mime,parents:[folderId]},blob,mime,'id,webViewLink');
+ if(!file.id)throw new DriveError('api','Drive 上傳未確認成功；請檢查 Drive。');
+ return {id:file.id,webViewLink:file.webViewLink||`https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`};
+}
 export function validateGoogleDocName(value){
  if(typeof value!=='string'||!value.trim())throw new DriveError('input','請輸入獨立文件名稱。');
  const name=value.trim();
@@ -159,12 +176,8 @@ export async function uploadDayDoc(day,docBlob,folderId=null,{name:customName}={
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day))throw new DriveError('input','工作日格式無效。');
  const name=customName===undefined?`施工監看紀錄-${rocDayName(day)}`:validateGoogleDocName(customName);
  if(folderId)await verifyFolder(folderId);
- const boundary=`fieldPhotoNotebook_${crypto.randomUUID().replaceAll('-','')}`;
  const meta={name,mimeType:GOOGLE_DOC};if(folderId)meta.parents=[folderId];
- const body=new Blob([`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${DOCX}\r\n\r\n`,docBlob,`\r\n--${boundary}--\r\n`]);
- const file=await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink,parents&supportsAllDrives=true',{
-  method:'POST',headers:{'Content-Type':`multipart/related; boundary=${boundary}`},body
- });
+ const file=await uploadMultipart(meta,docBlob,DOCX,'id,name,mimeType,webViewLink,parents');
  if(!file.id||file.mimeType!==GOOGLE_DOC)throw new DriveError('api','Drive 未確認轉換成原生 Google Doc；請先檢查 Drive，避免重複上傳。');
  return {...file,webViewLink:file.webViewLink||`https://docs.google.com/document/d/${encodeURIComponent(file.id)}/edit`};
 }
@@ -181,7 +194,6 @@ export function formatPhotoFileName(photo,stem=''){
 export async function uploadOriginalPhoto(photo,blob,folderId=null,fileName=formatPhotoFileName(photo)){
  if(!blob)throw new DriveError('input','缺少原始影像檔案');
  if(folderId)await verifyFolder(folderId);
- const boundary=`fieldPhotoNotebook_${crypto.randomUUID().replaceAll('-','')}`;
  const meta={
   name:fileName,
   mimeType:photo.mime||blob.type||'image/jpeg',
@@ -192,14 +204,7 @@ export async function uploadOriginalPhoto(photo,blob,folderId=null,fileName=form
   }
  };
  if(folderId)meta.parents=[folderId];
- const body=new Blob([
-  `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${meta.mimeType}\r\n\r\n`,
-  blob,
-  `\r\n--${boundary}--\r\n`
- ]);
- const res=await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink,parents&supportsAllDrives=true',{
-  method:'POST',headers:{'Content-Type':`multipart/related; boundary=${boundary}`},body
- });
+ const res=await uploadMultipart(meta,blob,meta.mimeType,'id,name,mimeType,webViewLink,parents');
  if(!res.id)throw new DriveError('api','Drive 上傳未確認成功；請檢查 Drive。');
  return res;
 }

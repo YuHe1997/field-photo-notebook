@@ -18,7 +18,7 @@ const isNuke1=()=>currentProject===NUKE1_ID;
 const projectSnapshot=s=>({...s,photos:s.photos.filter(p=>projectOf(p)===currentProject),groups:s.groups.filter(g=>projectOf(g)===currentProject)});
 import {compareGroups} from './ordering.js';
 import * as docsAppendInfo from './docs-append.js';
-import {authorize,hasToken,parseDriveId,uploadDayDoc,validateGoogleDocName,uploadOriginalPhoto,formatPhotoFileName,listSubfolders,listMonitoringDocuments,listSharedDrives,verifyFolder,createFolder,ensureDailyFolder,inspectMaster,appendMonitoringRecord,rocDayName} from './drive.js';
+import {authorize,hasToken,parseDriveId,uploadDayDoc,validateGoogleDocName,uploadOriginalPhoto,formatPhotoFileName,listSubfolders,listMonitoringDocuments,listSharedDrives,verifyFolder,createFolder,ensureDailyFolder,inspectMaster,appendMonitoringRecord,rocDayName,uploadFile} from './drive.js';
 import {preparePhotoGroups,photoTableDocx,tablePlan,monitoringDocx,monitoringRowLayout,exportJpeg} from './docx.js';
 import {
   MON_FIELDS,
@@ -38,7 +38,7 @@ import {validCrop,normalizeCrop,rotateCrop,cropSummary,compactCoordinates,compac
 import {WorkPhrasePicker,readPhraseMetadata,photoEngineeringPhrases,readSavedScopePhrases,phraseInsertion} from './work-phrases.js';
 import {renderPhotoCanvas} from './photo-render.js';
 import {openCropDialog} from './crop-ui.js';
-import {deliverFile,showDelivery} from './share-file.js';
+import {deliverFile,showDelivery,DOCX_TYPE} from './share-file.js';
 import {checkForUpdate,dueForCheck,updatePageUrl,versionLabel} from './app-update.js';
 import {isHeif,heifToJpeg,jpegName,canDecode,describeFormat} from './heic.js';
 import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
@@ -862,7 +862,7 @@ function buildShanhuaUI(){
  const folderLabel=text('label','善化 Google 雲端資料夾');folderLabel.append(path);
  const browse=text('button','選擇善化雲端資料夾');browse.id='shanhuaBrowseFolder';browse.type='button';browse.onclick=()=>{if(!hasToken()){$('shanhuaStatus').textContent='尚未登入 Google，請先在 Google 雲端設定連線帳號後再選擇資料夾。';return;}openDriveFolderBrowser('shanhua');};
  const download=text('button','分享／下載 Word');download.id='shanhuaDownload';download.type='button';
- download.onclick=()=>runShanhua(async()=>{const {blob,name}=await prepareShanhuaDoc();showDelivery($('shanhuaStatus'),await deliverFile(blob,name+'.docx',{title:'善化監看紀錄'}),name+'.docx');});
+ download.onclick=()=>runShanhua(async()=>{const {blob,name}=await prepareShanhuaDoc();showDelivery($('shanhuaStatus'),await deliverFile(blob,name+'.docx',{title:'善化監看紀錄',cloud:linkCloud()}),name+'.docx');});
  const upload=text('button','上傳到 Google 雲端（轉成 Google 文件）');upload.id='shanhuaUpload';upload.type='button';
  upload.onclick=()=>runShanhua(async()=>{if(!hasToken())throw Error('尚未登入 Google，請先在 Google 雲端設定連線帳號');const folderId=parseDriveId(folder.value);if(!folderId)throw Error('請先選擇善化雲端資料夾');const day=shanhuaDay,{blob,name}=await prepareShanhuaDoc();await uploadDayDoc(day,blob,folderId,{name});$('shanhuaStatus').textContent='已上傳 Google 文件：'+name;});
  const connect=text('button','連線 Google 帳號');connect.id='shanhuaConnect';connect.type='button';connect.onclick=()=>runShanhua(async()=>{await authorize();$('shanhuaStatus').textContent='Google 已連線，請選擇善化雲端資料夾';});
@@ -1092,7 +1092,7 @@ async function downloadNuke1Doc(){
   if(controller.signal.aborted){$('nuke1ExportStatus').textContent='已取消製作，未下載檔案';return;}
   if(!isNuke1()||day!==activeDay)throw Error('工作日或專案已變更，未下載檔案');
   const name=`核一監看日誌_${nuke1Date(day)}.docx`;
-  showDelivery($('nuke1ExportStatus'),await deliverFile(blob,name,{title:'核一監看日誌'}),name);
+  showDelivery($('nuke1ExportStatus'),await deliverFile(blob,name,{title:'核一監看日誌',cloud:linkCloud()}),name);
  }catch(error){$('nuke1ExportStatus').textContent=error.name==='AbortError'?'已取消製作，未下載檔案':'匯出未完成：'+error.message;}
  finally{nuke1Controller=null;$('nuke1Cancel').hidden=true;}
 }
@@ -1437,7 +1437,7 @@ const missingNote=missing=>missing.length?`；${missing.join('、')} 的土芯�
 function downloadBlob(blob,name){const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 async function downloadDrillingDoc(){
  const {blob,name,count,missing}=await prepareDrillingDoc(),file=name+'.docx',status=$('drillingExportStatus');
- showDelivery(status,await deliverFile(blob,file,{title:'鑽探紀錄'}),file);
+ showDelivery(status,await deliverFile(blob,file,{title:'鑽探紀錄',cloud:linkCloud()}),file);
  if(missing.length)status.prepend(`${count} 孔${missingNote(missing)}。`);
 }
 async function uploadDrillingDoc(){
@@ -1453,12 +1453,12 @@ async function downloadDrillingCsv(){
  $('drillingExportStatus').textContent=`已交給瀏覽器下載 CSV（${drillingHoles.length} 孔）。`;
 }
 window.addEventListener('beforeunload',e=>{if(drillingPendingSaves||drillingWorking){e.preventDefault();e.returnValue='';}});
-// One monitoring panel per monitoringFormat. A panel with otherExport takes the shared photo tools.
+// One monitoring panel per monitoringFormat. A panel with otherExport takes the shared photo tools; folder = the FOLDER_TARGETS entry its Word files go to.
 const MONITORING_PANELS={
- nanke:{panel:'nankeMonitoring',tab:'監看表單'},
- shanhua:{panel:'shanhuaMonitoring',otherExport:'shanhuaOtherExport',shareAfter:'shanhuaDownload',hydrate:hydrateShanhuaUI,tab:'監看表單'},
+ nanke:{panel:'nankeMonitoring',folder:'monitoring',tab:'監看表單'},
+ shanhua:{panel:'shanhuaMonitoring',folder:'shanhua',otherExport:'shanhuaOtherExport',shareAfter:'shanhuaDownload',hydrate:hydrateShanhuaUI,tab:'監看表單'},
  nuke1:{panel:'nuke1Monitoring',otherExport:'nuke1OtherExport',shareAfter:'nuke1Download',hydrate:hydrateNuke1UI,tab:'監看表單'},
- drilling:{panel:'drillingMonitoring',otherExport:'drillingOtherExport',hydrate:hydrateDrillingUI,tab:'鑽探紀錄'}
+ drilling:{panel:'drillingMonitoring',folder:'drilling',otherExport:'drillingOtherExport',hydrate:hydrateDrillingUI,tab:'鑽探紀錄'}
 };
 function syncProjectPickers(){
  const kind=projectInfo(currentProject).kind;$('projectKind').value=kind;
@@ -1597,7 +1597,7 @@ $('exportWord').onclick=()=>run(async()=>{if($('exportDialog').open)return;if(!v
 $('exportAll').onclick=()=>{exportSelected=new Set(exportOrder);resetExportPreview();renderExportChoices();};$('exportNone').onclick=()=>{exportSelected.clear();resetExportPreview();renderExportChoices();};
 $('closeExport').onclick=()=>$('exportDialog').close();$('exportDialog').addEventListener('close',()=>{exportGeneration++;exportController?.abort();exportController=null;exportWorking=false;resetExportPreview();exportSnapshot=null;exportOrder=[];exportSelected.clear();$('exportRows').replaceChildren();});
 $('prepareWord').onclick=async()=>{if(exportWorking||!$('exportDialog').open||!exportSnapshot)return;const token=++exportGeneration;exportController?.abort();exportController=new AbortController();const signal=exportController.signal,ids=exportOrder.filter(id=>exportSelected.has(id));exportWorking=true;resetExportPreview();exportControls();try{const prepared=await preparePhotoGroups(exportSnapshot,ids,{signal,onProgress:(n,total)=>{if(token===exportGeneration)$('exportStatus').textContent=`正在本機整理照片 ${n}/${total}，不會上傳…`;}});if(token!==exportGeneration||!$('exportDialog').open)return;const blob=await photoTableDocx(prepared);if(token!==exportGeneration||!$('exportDialog').open)return;const table=document.createElement('table');table.className='docx-preview-table';const body=document.createElement('tbody');for(const row of tablePlan(prepared)){const tr=document.createElement('tr');if(row.kind==='description'){const td=document.createElement('td');td.colSpan=2;const p=text('p',row.engineering);p.className='note-text';td.append(p);tr.append(td);}else for(let i=0;i<2;i++){const td=document.createElement('td'),photo=row.photos[i];if(photo){const im=document.createElement('img'),url=URL.createObjectURL(photo.blob);exportUrls.push(url);im.src=url;im.alt=photoLabel(exportSnapshot.photos.find(p=>p.id===photo.photoId));td.append(im);}else{const blank=text('div','');blank.className='empty-export-photo';blank.setAttribute('aria-label','本列無第二張照片');td.append(blank);}tr.append(td);}body.append(tr);}table.append(body);$('exportPreview').append(text('p','以下為連續表格預覽；Word 會依頁面長度自動跨頁。'),table);exportBlob=blob;const low=prepared.flatMap(g=>g.photos).filter(p=>Math.max(p.width,p.height)<800).length;$('exportStatus').textContent=`表格已製作完成，${prepared.length} 組／${prepared.reduce((n,g)=>n+g.photos.length,0)} 張；可下載可編輯 Word。${low?'其中 '+low+' 張解析度較低，列印放大可能模糊。':''}`;}catch(e){if(token===exportGeneration&&e.name!=='AbortError'){resetExportPreview();$('exportStatus').textContent='匯出未完成：'+e.message+'；原始資料未改動。';}}finally{if(token===exportGeneration){exportWorking=false;exportControls();}}};
-$('downloadWord').onclick=async()=>{if(!exportBlob||exportWorking)return;const name=`照片表格-${exportDay}.docx`;showDelivery($('exportStatus'),await deliverFile(exportBlob,name,{title:'照片表格'}),name);};
+$('downloadWord').onclick=async()=>{if(!exportBlob||exportWorking)return;const name=`照片表格-${exportDay}.docx`;showDelivery($('exportStatus'),await deliverFile(exportBlob,name,{title:'照片表格',cloud:linkCloud()}),name);};
 window.addEventListener('pagehide',()=>exportController?.abort());
 const draftManagers=new Map();
 function projectDraftManager(){if(!draftManagers.has(currentProject)){const storage=safeGetLocalStorage(),id=currentProject;const key=k=>k.startsWith('field-mon-form-')?monitoringDraftKey(k.slice('field-mon-form-'.length),id):projectKey(k,id);draftManagers.set(id,new MonitoringDraftManager(storage?{getItem:k=>storage.getItem(key(k)),setItem:(k,v)=>storage.setItem(key(k),v),removeItem:k=>storage.removeItem(key(k))}:null));}return draftManagers.get(currentProject);}
@@ -2016,7 +2016,7 @@ $('exportMonDocx').onclick=async()=>{
   $('shareStatus').textContent='正在處理照片並製作監看日誌 Word…';
   const {day,docBlob}=await prepareMonitoringDay();
   const name=`${loadMonForm(day)?.date||day}_施工監看紀錄.docx`;
-  showDelivery($('shareStatus'),await deliverFile(docBlob,name,{title:'監看工作日誌'}),name);
+  showDelivery($('shareStatus'),await deliverFile(docBlob,name,{title:'監看工作日誌',cloud:linkCloud()}),name);
  }catch(e){$('shareStatus').textContent='製作失敗：'+e.message;}
  finally{monitoringWorking=false;monitoringControls();}
 };
@@ -2061,6 +2061,17 @@ const FOLDER_TARGETS={
  shanhua:()=>({input:$('shanhuaFolder'),path:$('shanhuaFolderPath'),status:$('shanhuaStatus'),key:projectKey(MONITORING_FOLDER_KEY,'shanhua-1350pscp'),specific:true,heading:'選擇監看紀錄表的 Drive 資料夾'}),
  drilling:()=>({input:$('drillingFolder'),path:$('drillingFolderPath'),status:$('drillingExportStatus'),key:projectKey(DRILLING_FOLDER_KEY,currentProject),specific:true,heading:'選擇鑽探紀錄的 Drive 資料夾'})
 };
+// A Word file shared as a Drive link goes to the project's document folder, else its photo folder.
+function linkCloud(){
+ const own=MONITORING_PANELS[projectInfo(currentProject).monitoringFormat]?.folder;
+ const folderOf=t=>{try{return parseDriveId(FOLDER_TARGETS[t]().input?.value||'');}catch{return null;}};
+ const folderId=()=>[own,'photos'].filter(Boolean).map(folderOf).find(Boolean)||null;
+ return {
+  missing:()=>!folderId()?'folder':hasToken()?null:'login',
+  setup:()=>folderId()?authorize():openDriveFolderBrowser(own||'photos'),
+  upload:async(blob,name)=>(await uploadFile(blob,name,folderId(),DOCX_TYPE)).webViewLink
+ };
+}
 function folderTarget(){return (FOLDER_TARGETS[folderDestination]??FOLDER_TARGETS.photos)();}
 function savedFolderPath(key,id){
  try{const stored=JSON.parse(safeGetLocalStorage()?.getItem(key+'-path')||'null');return stored?.id===id&&typeof stored.path==='string'?stored.path:'';}catch{return '';}

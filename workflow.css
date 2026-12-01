@@ -661,6 +661,13 @@ body.keyboard-open header nav { display: none; }
 .share-actions > button { width: 100%; min-height: 54px; font-size: 17px; margin: 0; }
 #shareStatus { font-size: 14.5px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
 .share-again { margin-top: 8px; min-height: 48px; background: var(--brand); border-color: var(--brand); color: #fff; }
+.share-buttons { display: grid; gap: 8px; margin-top: 10px; }
+.share-buttons > button { width: 100%; margin: 0; }
+.share-buttons > .share-again { background: var(--brand); border-color: var(--brand); color: #fff; }
+.share-choice { min-height: 48px; }
+.share-error { font-size: 12px; font-weight: 400; color: var(--ink-muted); }
+.share-note { display: block; margin-top: 6px; font-size: 13px; font-weight: 400; color: var(--ink-muted); }
+.share-link { display: block; margin-top: 6px; font-weight: 400; overflow-wrap: anywhere; word-break: break-all; }
 
 /* 新版提示：放在主畫面最上方，任何專案都看得到 */
 .update-banner { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--brand); border-radius: var(--radius-l); background: var(--brand-soft); color: var(--brand); }
