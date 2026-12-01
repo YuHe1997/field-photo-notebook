@@ -1,8 +1,8 @@
 import {validDay,workDayOf} from './core.js';
 export const DEFAULT_PROJECT='nanke-chiayi-2';
-// Picker order; a kind with no project stays out of the picker.
+// Picker order; a kind with no project stays out of the picker. groups:false = the kind has no 紀錄集 (photo groups).
 export const PROJECT_KINDS=Object.freeze([
- Object.freeze({id:'drilling',label:'鑽探'}),
+ Object.freeze({id:'drilling',label:'鑽探',groups:false}),
  Object.freeze({id:'monitoring',label:'監看'}),
  Object.freeze({id:'excavation',label:'發掘'})
 ]);
@@ -16,6 +16,7 @@ export const projectsOfKind=kind=>PROJECTS.filter(p=>p.kind===kind);
 // Unknown identifiers fail closed to the legacy project, never to Shanhua.
 export const projectOf=record=>PROJECTS.some(p=>p.id===record?.projectId)?record.projectId:DEFAULT_PROJECT;
 export const projectInfo=id=>PROJECTS.find(p=>p.id===id)||PROJECTS[0];
+export const usesGroups=id=>PROJECT_KINDS.find(k=>k.id===projectInfo(id).kind)?.groups!==false;
 export const projectKey=(base,id=DEFAULT_PROJECT)=>id===DEFAULT_PROJECT?base:`${base}-${projectOf({projectId:id})}`;
 export const counterKey=id=>projectKey('field-photo-notebook-number-counters',id);
 export const daysKey=id=>projectKey('field-photo-notebook-work-days',id);

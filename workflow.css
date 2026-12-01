@@ -295,7 +295,8 @@ header nav {
   bottom: 0;
   z-index: 60;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 2px;
   padding: 6px max(8px, calc((100% - 760px) / 2 + 8px)) calc(6px + var(--safe-b));
   background: rgba(255, 253, 248, .95);
@@ -639,7 +640,7 @@ body.keyboard-open header nav { display: none; }
 .sync-notice, .home-screen-storage-note { overflow-wrap: anywhere; }
 
 /* 6 ─ 對話視窗：手機為底部面板，寬螢幕置中 ─────────────────────────────── */
-:is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog) {
+:is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog) {
   position: fixed;
   inset: auto 0 0 0;
   margin: 0 auto;
@@ -655,15 +656,15 @@ body.keyboard-open header nav { display: none; }
   color: var(--ink);
   box-shadow: 0 -10px 40px rgba(35, 31, 24, .28);
 }
-:is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog)::backdrop { background: rgba(35, 31, 24, .45); }
+:is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog)::backdrop { background: rgba(35, 31, 24, .45); }
 @media (prefers-reduced-motion: no-preference) {
-  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog)[open] { animation: sheet-up .24s cubic-bezier(.2, .8, .2, 1); }
-  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog)[open]::backdrop { animation: fade-in .24s ease; }
+  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog)[open] { animation: sheet-up .24s cubic-bezier(.2, .8, .2, 1); }
+  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog)[open]::backdrop { animation: fade-in .24s ease; }
 }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: .6; } to { transform: none; opacity: 1; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 720px) {
-  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog) { inset: 0; margin: auto; border-radius: var(--radius-l); max-height: 88dvh; }
+  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog) { inset: 0; margin: auto; border-radius: var(--radius-l); max-height: 88dvh; }
 }
 .export-topbar, .home-screen-heading, .coordinate-album-header, .dialog-heading {
   display: flex;
@@ -840,3 +841,74 @@ body.keyboard-open header nav { display: none; }
 .nuke1-upload-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 #nuke1UploadNote { margin: 0; font-size: 13px; color: var(--ink-2); }
 #nuke1SlotField select { width: 100%; min-width: 0; }
+
+/* 鑽探：沒有紀錄集；逐孔紀錄要戴手套也點得到（按鈕至少 52px） */
+body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-compose-hint) { display: none !important; }
+#drillingNewHole, #drillingAddLayer, #drillingDownload { width: 100%; min-height: 56px; font-size: 18px; background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+#drillingCorePhoto { width: 100%; min-height: 56px; font-size: 18px; background: var(--clay); border-color: var(--clay); color: #fff; font-weight: 700; }
+@media (hover: hover) {
+  #drillingNewHole:hover:enabled, #drillingAddLayer:hover:enabled, #drillingDownload:hover:enabled { background: var(--brand-press); border-color: var(--brand-press); }
+  #drillingCorePhoto:hover:enabled { background: var(--clay-press); border-color: var(--clay-press); }
+}
+#drillingHoleList { display: grid; gap: 10px; margin-top: 14px; }
+.drilling-hole { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; min-height: 92px; padding: 8px 12px 8px 8px !important; text-align: left; }
+.drilling-thumb { width: 76px; height: 76px; border-radius: var(--radius-s); object-fit: cover; background: var(--paper-2); display: grid; place-items: center; font-size: 12px; font-weight: 500; color: var(--ink-muted); text-align: center; }
+.drilling-hole-info { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.drilling-hole-info strong { font-size: 22px; letter-spacing: .02em; }
+.drilling-hole-info > span:last-child, .drilling-hole-info > span:nth-child(3) { flex-basis: 100%; font-size: 14px; font-weight: 500; color: var(--ink-2); }
+.drilling-state { padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; background: var(--warn-bg); color: var(--warn-ink); }
+.drilling-state[data-status="done"] { background: var(--brand-soft); color: var(--brand); }
+.drilling-hole-info .drilling-warn { color: var(--danger); font-weight: 700; }
+.drilling-status { white-space: pre-wrap; color: var(--warn-ink); }
+.drilling-status:empty { display: none; }
+.drilling-editor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.drilling-editor-head p { margin: 0; font-weight: 700; }
+#drillingBack { min-height: 52px; border-radius: 999px; }
+#drillingForm { min-width: 0; overflow-wrap: anywhere; }
+#drillingForm fieldset { min-width: 0; margin: 14px 0 20px; padding: 18px 14px 10px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); box-shadow: var(--shadow-1); }
+#drillingForm legend { max-width: 100%; padding: 4px 12px; font-size: 13px; font-weight: 700; letter-spacing: .06em; color: var(--brand); background: var(--brand-soft); border-radius: 999px; }
+#drillingForm label { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; font-size: 15px; font-weight: 600; color: var(--ink-2); }
+#drillingForm input, #drillingForm textarea { width: 100%; min-width: 0; max-width: 100%; min-height: 52px; font-size: 17px; font-weight: 400; color: var(--ink); }
+#drillingForm input[type=date] { display: block; -webkit-appearance: none; appearance: none; text-align: left; }
+#drillingForm input[type=date]::-webkit-date-and-time-value { text-align: left; }
+#drillingLayerTo { font-size: 22px !important; font-weight: 700 !important; }
+#drillingLayers { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.drilling-layer { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.drilling-layer[data-editing="true"] { border-color: var(--clay); box-shadow: inset 0 0 0 1px var(--clay); }
+.drilling-layer p { margin: 4px 0; line-height: 1.5; }
+.drilling-layer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.drilling-layer-head strong { font-size: 19px; }
+.drilling-layer-tools { display: flex; gap: 6px; flex-shrink: 0; }
+.drilling-layer-tools button { min-height: 48px; padding: 6px 14px; }
+.drilling-layer-color { display: flex; align-items: center; gap: 8px; }
+.drilling-chip-group { margin: 4px 0 14px; }
+.drilling-chip-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--ink-2); }
+.drilling-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.drilling-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 52px !important; padding: 8px 16px !important; border-radius: 999px !important; font-size: 16px; text-align: left; }
+.drilling-swatch { display: inline-block; flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(35, 31, 24, .35); }
+.drilling-swatch[data-unknown] { background: repeating-linear-gradient(45deg, var(--paper-2) 0 4px, var(--surface) 4px 8px); }
+#drillingSoilOther { margin-top: 8px; }
+.drilling-layer-actions { display: grid; gap: 8px; }
+#drillingCancelLayer { min-height: 52px; }
+.drilling-core { margin: 18px 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); }
+.drilling-core h4 { margin: 0 0 10px; font-size: 17px; }
+#drillingCorePreview img { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: var(--radius-s); background: var(--paper-2); }
+#drillingCorePreview p { margin: 6px 0 12px; font-size: 14px; color: var(--ink-2); }
+.drilling-file-input { position: absolute; width: 1px !important; height: 1px; min-height: 0 !important; padding: 0 !important; border: 0 !important; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+#drillingDeleteHole { margin-top: 8px; min-height: 52px; }
+#drillingExportList { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 6px; }
+#drillingExportList label { display: flex; align-items: center; gap: 12px; min-height: 52px; margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-weight: 600; }
+#drillingExportList input[type=checkbox] { width: 28px !important; height: 28px; min-height: 28px; }
+#drillingCloud { margin: 12px 0; }
+#drillingCloud summary { padding: 12px 0; font-weight: 700; cursor: pointer; }
+/* While a hole is open the page shows only that hole: shared photo tools come back on the hole list. */
+#drillingMonitoring[data-editing="true"] > :is(#photoDriveExport, #drillingOtherExport) { display: none; }
+#drillingCloud input { width: 100%; min-width: 0; }
+#drillingCloud button, #drillingCsv { width: 100%; min-height: 52px; margin: 0 0 8px; }
+#drillingMonitoring.is-working { cursor: progress; }
+.munsell-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.munsell-tab { min-height: 48px !important; padding: 6px 12px !important; border-radius: 999px !important; font-size: 15px; }
+.munsell-grid { display: grid; grid-template-columns: 2.4em repeat(var(--munsell-columns, 6), minmax(0, 1fr)); gap: 6px; align-items: center; }
+.munsell-axis { font-size: 13px; font-weight: 700; color: var(--ink-2); text-align: center; overflow-wrap: anywhere; }
+.munsell-chip { min-height: 48px !important; padding: 2px !important; border: 1px solid rgba(35, 31, 24, .3) !important; border-radius: 8px !important; font-size: 13px; font-weight: 700; }
+.munsell-chip[aria-pressed="true"] { outline: 3px solid var(--clay) !important; outline-offset: 2px; }

@@ -1,0 +1,107 @@
+// Per-hole drilling record (逐孔鑽探紀錄). Pure: no DOM, no storage.
+// A layer's `from` is always the previous layer's `to` (first = 0); every write re-derives it, so the two cannot drift.
+import {validDay} from './core.js';
+export class DrillingInputError extends Error{constructor(message){super(message);this.name='DrillingInputError';}}
+export const HOLE_STATUSES=Object.freeze(['drilling','done']);
+export const DEFAULT_SOILS=Object.freeze(['粉砂土','粉砂壤土','細砂土','砂土','砂質壤土','壤土','黏壤土','黏土','粉砂黏土','礫石']);
+export const NOTE_SEEDS=Object.freeze(['同上層']);
+const MAX_DEPTH=100000;
+const fail=message=>{throw new DrillingInputError(message);};
+const text=(value,max,label)=>typeof value==='string'&&value.length<=max?value:fail(label+'格式無效');
+
+// A09→A10, B3→B4, 099→100; no trailing digits → '' (the user types it).
+export function nextHoleNo(prev){
+ const m=/^(.*?)(\d+)$/.exec(typeof prev==='string'?prev.trim():'');
+ return m?m[1]+String(BigInt(m[2])+1n).padStart(m[2].length,'0'):'';
+}
+export function parseDepth(input){
+ const s=String(input??'').trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0));
+ if(!/^\d+$/.test(s))fail('深度請輸入整數公分');
+ const n=Number(s);return n<=MAX_DEPTH?n:fail('深度超出範圍');
+}
+export const holeDepth=hole=>hole.layers.at(-1)?.to??0;
+export function deriveLayers(layers){
+ let from=0;
+ return layers.map(l=>{
+  if(!Number.isSafeInteger(l.to)||l.to<=from||l.to>MAX_DEPTH)fail(`第 ${from} cm 起的一層，底部深度需大於 ${from} cm`);
+  const layer={from,to:l.to,color:l.color?{notation:l.color.notation,name:l.color.name}:null,soil:l.soil,note:l.note};from=l.to;return layer;
+ });
+}
+// The bottom depth a layer at `index` may take: (from, max). index===layers.length is a new layer.
+export function layerRange(layers,index){
+ return {from:index===0?0:layers[index-1].to,max:index<layers.length-1?layers[index+1].to:Infinity};
+}
+export function putLayer(layers,index,layer){
+ if(!Number.isSafeInteger(index)||index<0||index>layers.length)fail('分層位置無效');
+ const {from,max}=layerRange(layers,index);
+ if(!(layer.to>from))fail(`底部深度需大於起始深度 ${from} cm`);
+ if(!(layer.to<max))fail(`底部深度需小於下一層的底部 ${max} cm`);
+ const next=[...layers];next.splice(index,index<layers.length?1:0,checkLayer(layer));return deriveLayers(next);
+}
+// The next layer extends upward to cover the removed range.
+export function removeLayer(layers,index){
+ if(!Number.isSafeInteger(index)||index<0||index>=layers.length)fail('分層位置無效');
+ return deriveLayers(layers.filter((_,i)=>i!==index));
+}
+function checkColor(color){
+ if(color===null)return null;
+ if(!color||typeof color!=='object')fail('土色格式無效');
+ const notation=text(color.notation,40,'土色').trim();if(!notation)fail('土色格式無效');
+ return {notation,name:text(color.name,60,'土色名稱').trim()};
+}
+function checkLayer(l){
+ if(!l||typeof l!=='object')fail('分層格式無效');
+ return {from:l.from,to:l.to,color:checkColor(l.color??null),soil:text(l.soil??'',40,'土質'),note:text(l.note??'',2000,'備註')};
+}
+export function validateHole(raw){
+ if(!raw||typeof raw!=='object')fail('鑽探孔格式無效');
+ const id=text(raw.id,100,'孔識別碼');if(!id)fail('孔識別碼格式無效');
+ if(!validDay(raw.workDay))fail('鑽探日期格式無效');
+ if(!Array.isArray(raw.layers))fail('分層格式無效');
+ if(!HOLE_STATUSES.includes(raw.status))fail('孔狀態格式無效');
+ if(raw.corePhotoId!==null&&(typeof raw.corePhotoId!=='string'||!raw.corePhotoId))fail('土芯照格式無效');
+ for(const key of ['createdAt','updatedAt'])if(!Number.isFinite(raw[key]))fail('時間格式無效');
+ return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,corePhotoId:raw.corePhotoId,createdAt:raw.createdAt,updatedAt:raw.updatedAt};
+}
+export const newHole=({id,projectId,holeNo,workDay,siteName,now})=>validateHole({id,projectId,holeNo,workDay,siteName,layers:[],status:'drilling',corePhotoId:null,createdAt:now,updatedAt:now});
+
+export const compareHoles=(a,b)=>a.holeNo.localeCompare(b.holeNo,'en',{numeric:true})||a.createdAt-b.createdAt;
+export const sortHoles=holes=>[...holes].sort(compareHoles);
+export function duplicateHoleNos(holes){
+ const seen=new Set(),dup=new Set();
+ for(const h of holes){const no=h.holeNo.trim();if(!no)continue;if(seen.has(no))dup.add(no);seen.add(no);}
+ return dup;
+}
+export const colorText=color=>color?`${color.notation} ${color.name}`.trim():'';
+export const drillingDate=day=>validDay(day)?day.replaceAll('-','/'):fail('鑽探日期格式無效');
+
+// Note phrases are the clauses of saved notes, so chips offer what this project actually writes.
+export const notePhrases=note=>note.split(/[，,。；;\n]+/).map(s=>s.trim()).filter(s=>s&&s.length<=24);
+export function appendPhrase(note,phrase){
+ const head=note.trimEnd();
+ return !head?phrase:/[，,。；;、\n]$/.test(head)?head+phrase:head+'，'+phrase;
+}
+const USAGE=Object.freeze({
+ color:{items:l=>l.color?[l.color]:[],key:c=>c.notation,seeds:[]},
+ soil:{items:l=>l.soil.trim()?[l.soil.trim()]:[],key:s=>s,seeds:DEFAULT_SOILS},
+ note:{items:l=>notePhrases(l.note),key:s=>s,seeds:NOTE_SEEDS}
+});
+// Most used first; ties go to the most recently used. Derived from saved holes only.
+export function rankUsage(holes,field){
+ const spec=USAGE[field];if(!spec)throw TypeError('unknown usage field: '+field);
+ const counts=new Map();let order=0;
+ for(const hole of [...holes].sort((a,b)=>a.updatedAt-b.updatedAt))for(const layer of hole.layers)for(const item of spec.items(layer)){
+  const key=spec.key(item),entry=counts.get(key)??{item,count:0,last:0};entry.item=item;entry.count++;entry.last=++order;counts.set(key,entry);
+ }
+ return [...counts.values()].sort((a,b)=>b.count-a.count||b.last-a.last).map(e=>e.item);
+}
+export function choices(holes,field){
+ const spec=USAGE[field],ranked=rankUsage(holes,field),keys=new Set(ranked.map(spec.key));
+ return [...ranked,...spec.seeds.filter(s=>!keys.has(spec.key(s)))];
+}
+
+const csvCell=value=>/[",\r\n]/.test(value)?`"${value.replaceAll('"','""')}"`:value;
+export function holesCsv(holes,photoLabel=()=>''){
+ const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號'],...sortHoles(holes).map(h=>[h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoId?photoLabel(h.corePhotoId):''])];
+ return '﻿'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
+}
