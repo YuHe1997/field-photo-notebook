@@ -1,4 +1,4 @@
-// Drilling holes live in their own database: never migrates or touches photo/Shanhua/Nuke1 data. Not in TAR.
+// Drilling holes live in their own database: never migrates or touches photo/Shanhua/Nuke1 data. The TAR backup carries them in manifest.json drillingHoles.
 let opening;
 function openHoles(){
  if(!opening)opening=new Promise((resolve,reject)=>{
@@ -12,10 +12,13 @@ function openHoles(){
 async function transaction(mode,action){
  const db=await openHoles();return new Promise((resolve,reject)=>{
   const tx=db.transaction('holes',mode),request=action(tx.objectStore('holes'));let value;
-  request.onsuccess=()=>{value=request.result;};tx.oncomplete=()=>resolve(value??null);
+  if(request)request.onsuccess=()=>{value=request.result;};tx.oncomplete=()=>resolve(value??null);
   tx.onerror=tx.onabort=()=>reject(tx.error||Error('鑽探紀錄儲存未完成'));
  });
 }
-export const getHoles=async projectId=>(await transaction('readonly',store=>store.getAll())).filter(h=>h?.projectId===projectId);
+export const getAllHoles=()=>transaction('readonly',store=>store.getAll());
+export const getHoles=async projectId=>(await getAllHoles()).filter(h=>h?.projectId===projectId);
+// One transaction, add not put: all restored holes land or none do, and an existing id is never overwritten.
+export const addHoles=holes=>transaction('readwrite',store=>{for(const hole of holes)store.add(hole);});
 export const putHole=hole=>transaction('readwrite',store=>store.put(hole));
 export const deleteHole=id=>transaction('readwrite',store=>store.delete(id));

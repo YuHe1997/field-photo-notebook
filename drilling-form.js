@@ -63,6 +63,19 @@ export function validateHole(raw){
  for(const key of ['createdAt','updatedAt'])if(!Number.isFinite(raw[key]))fail('時間格式無效');
  return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,corePhotoId:raw.corePhotoId,createdAt:raw.createdAt,updatedAt:raw.updatedAt};
 }
+// Holes from a TAR backup: every one valid and new, or the restore writes nothing. A backup without the field (older than Release 58) restores no holes.
+export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
+ if(incoming===undefined)return [];
+ if(!Array.isArray(incoming))fail('鑽探紀錄格式無效');
+ const seen=new Set();
+ return incoming.map(raw=>{
+  const hole=validateHole(raw);
+  if(!projectIds.has(hole.projectId))fail('鑽探孔的專案不在本 App');
+  if(seen.has(hole.id)||localIds.has(hole.id))fail('鑽探孔 ID 重複或與本機衝突');
+  if(hole.corePhotoId!==null&&!photoIds.has(hole.corePhotoId))fail('鑽探孔的土芯照不在備份或本機');
+  seen.add(hole.id);return hole;
+ });
+}
 export const newHole=({id,projectId,holeNo,workDay,siteName,now})=>validateHole({id,projectId,holeNo,workDay,siteName,layers:[],status:'drilling',corePhotoId:null,createdAt:now,updatedAt:now});
 
 export const compareHoles=(a,b)=>a.holeNo.localeCompare(b.holeNo,'en',{numeric:true})||a.createdAt-b.createdAt;
