@@ -1,4 +1,5 @@
 // Sequential, DOM/storage-independent gallery import. Read only a small header for common images.
+import {gpsReading} from './core.js';
 export function sniffImageType(bytes){
   const starts=signature=>signature.every((value,i)=>bytes[i]===value);
   if(starts([0xff,0xd8,0xff]))return 'image/jpeg';
@@ -7,12 +8,31 @@ export function sniffImageType(bytes){
   return null;
 }
 
-export async function importFiles(files,{workDay,isHeif,sniffImageType:sniff=sniffImageType,canDecode,heifToJpeg,describeFormat,jpegName,save,progress=()=>{},newId,now}){
+// The phone's own camera app hands back only a file: never a direction. The position is one fix asked for as the file
+// returns, so it is where the phone is now, not where the shutter was pressed.
+export function nativeCameraFields(reading){
+  const location=reading?{latitude:reading.latitude,longitude:reading.longitude,accuracyM:reading.accuracyM,precision:reading.precision,source:reading.source,readingAt:reading.readingAt,meaning:'照片回到 App 時的裝置位置，不是按下快門時的位置'}:null;
+  return {captureMode:'native-camera',location,heading:null};
+}
+
+// One fix that always settles: denied, timed out, unsupported or a permission prompt left open all resolve to no reading,
+// so the photo waiting on it is saved regardless.
+export function locateOnce(geolocation,{timeoutMs=10000,maximumAgeMs=10000}={}){
+  return new Promise(resolve=>{
+    if(!geolocation?.getCurrentPosition)return resolve({reading:null,problem:'不支援定位'});
+    const done=(reading,problem)=>{clearTimeout(backstop);resolve(reading?{reading}:{reading:null,problem});};
+    const backstop=setTimeout(()=>done(null,'定位逾時'),timeoutMs+5000);
+    try{geolocation.getCurrentPosition(p=>{const reading=gpsReading(p);done(reading,'定位讀值無效');},e=>done(null,e?.code===1?'未授權定位':e?.code===3?'定位逾時':'定位失敗'),{enableHighAccuracy:true,maximumAge:maximumAgeMs,timeout:timeoutMs});}
+    catch{done(null,'定位失敗');}
+  });
+}
+
+export async function importFiles(files,{workDay,photoFields={},isHeif,sniffImageType:sniff=sniffImageType,canDecode,heifToJpeg,describeFormat,jpegName,save,progress=()=>{},newId,now}){
   let saved=0,converted=0;
   const failed=[],total=files.length;
   for(const [i,file] of files.entries()){
     progress(`正在加入照片（${i+1}／${total}）…`);
-    const base={id:newId(),source:'gallery',capturedAt:null,importedAt:now(),fileLastModifiedAt:file.lastModified,location:null,heading:null,sourceExif:null,workDay};
+    const base={id:newId(),source:'gallery',capturedAt:null,importedAt:now(),fileLastModifiedAt:file.lastModified,location:null,heading:null,sourceExif:null,workDay,...photoFields};
     let item,conversionError,convertedItem=false;
     const heif=await isHeif(file);
     if(heif){

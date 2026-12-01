@@ -1,3 +1,5 @@
+// A GeolocationPosition as the app stores it; null when the browser hands back no usable fix.
+export function gpsReading(p,receivedAt=Date.now()){const c=p?.coords;return Number.isFinite(c?.latitude)&&Number.isFinite(c?.longitude)&&Number.isFinite(c?.accuracy)?{latitude:c.latitude,longitude:c.longitude,accuracyM:c.accuracy,readingAt:p.timestamp,receivedAt,source:'browser-geolocation',precision:c.accuracy>20?'約略':'非保證'}:null;}
 export function readingAt(reading,time,limit){return reading && reading.readingAt<=time ? {...reading,ageAtShutterMs:time-reading.readingAt,freshness:time-reading.readingAt<=limit?'新鮮':'過期'}:null;}
 export function validateGroup(g,photos){if(g.nuke1Slot!==undefined&&g.nuke1Slot!=='8'&&g.nuke1Slot!=='14')throw Error('核一表單項目無效');if(!g.id||!g.title.trim()||!Array.isArray(g.photoIds)||!g.photoIds.length||new Set(g.photoIds).size!==g.photoIds.length||g.photoIds.some(id=>!photos.has(id)))throw Error('紀錄集資料或照片參照無效');return g;}
 export function move(ids,index,delta){const out=[...ids],dest=index+delta;if(dest>=0&&dest<out.length)[out[index],out[dest]]=[out[dest],out[index]];return out;}
@@ -92,7 +94,7 @@ export function previewRotation(p,width,height){
  const angle=p?.screenAngle??p?.heading?.screenAngle,base=height<=width?0:(angle===270||angle===-90?270:90);
  return (base+180)%360;
 }
-export function photoMinute(p){const time=p.buttonPressedAt??p.capturedAt??p.importedAt;if(!Number.isFinite(time))return '時間未取得';const d=new Date(time);if(!Number.isFinite(d.getTime()))return '時間未取得';const two=n=>String(n).padStart(2,'0');return `${d.getFullYear()}/${two(d.getMonth()+1)}/${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}${p.source==='gallery'?'(匯入)':''}`;}
+export function photoMinute(p){const time=p.buttonPressedAt??p.capturedAt??p.importedAt;if(!Number.isFinite(time))return '時間未取得';const d=new Date(time);if(!Number.isFinite(d.getTime()))return '時間未取得';const two=n=>String(n).padStart(2,'0');return `${d.getFullYear()}/${two(d.getMonth()+1)}/${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}${p.source==='gallery'?(isNativeCamera(p)?'(手機相機)':'(匯入)'):''}`;}
 export function compactCoordinates(l){if(!l||!Number.isFinite(l.latitude)||!Number.isFinite(l.longitude)||Math.abs(l.latitude)>90||Math.abs(l.longitude)>180)return '座標未取得';const f=n=>n.toFixed(7).replace(/\.?0+$/,'');return `${f(l.latitude)},${f(l.longitude)}`;}
 export function photoCameraBearing(p){
  let degrees,method;
@@ -108,7 +110,10 @@ export function photoCameraBearing(p){
  degrees=Number(((degrees%360+360)%360).toFixed(1))%360;
  return {degrees,label:directionLabel(degrees),method};
 }
-export function compactDirection(p){const h=p?.heading,label=photoCameraBearing(p).label;if(!label)return '方向未取得';const notes=[];if(h?.accuracy<0||(typeof h?.quality==='string'&&h.quality.includes('不可靠')))notes.push('讀值不可靠');if((h?.freshnessAtAcquisitionCompleted??h?.freshness)==='過期')notes.push('讀值過期');notes.push('需驗證');return `${label}(${notes.join('，')})`;}
+export const NATIVE_CAMERA_NOTE='手機相機拍攝：座標為拍完後位置，無拍攝方向';
+export const isNativeCamera=p=>p?.captureMode==='native-camera';
+export const photoSourceLabel=p=>isNativeCamera(p)?'手機相機':p?.source==='camera'?'拍攝':'相簿';
+export function compactDirection(p){if(isNativeCamera(p))return NATIVE_CAMERA_NOTE;const h=p?.heading,label=photoCameraBearing(p).label;if(!label)return '方向未取得';const notes=[];if(h?.accuracy<0||(typeof h?.quality==='string'&&h.quality.includes('不可靠')))notes.push('讀值不可靠');if((h?.freshnessAtAcquisitionCompleted??h?.freshness)==='過期')notes.push('讀值過期');notes.push('需驗證');return `${label}(${notes.join('，')})`;}
 export function compactPhotoLines(p,index){return [`${index+1}.照片${p?.photoNumber??'?'}`,p?photoMinute(p):'時間未取得',compactCoordinates(p?.location),compactDirection(p)];}
 
 export function zoomCapability(cap,reported){const z=cap?.zoom;if(!z||!Number.isFinite(z.min)||!Number.isFinite(z.max)||z.min<=0||z.max<=z.min||!Number.isFinite(reported)||reported<z.min||reported>z.max)return null;return {min:z.min,max:z.max,step:Number.isFinite(z.step)&&z.step>0?z.step:.1};}
