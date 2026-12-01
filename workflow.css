@@ -873,12 +873,12 @@ body.keyboard-open header nav { display: none; }
 #nuke1UploadNote { margin: 0; font-size: 13px; color: var(--ink-2); }
 #nuke1SlotField select { width: 100%; min-width: 0; }
 
-/* 鑽探：沒有紀錄集；逐孔紀錄要戴手套也點得到（按鈕至少 52px） */
+/* 鑽探：沒有紀錄集；逐孔紀錄要戴手套也點得到（主要按鈕至少 52px，選項 chip 至少 40px） */
 body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-compose-hint) { display: none !important; }
 #drillingNewHole, #drillingAddLayer, #drillingDownload { width: 100%; min-height: 56px; font-size: 18px; background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
 #drillingCorePhoto { width: 100%; min-height: 56px; font-size: 18px; background: var(--clay); border-color: var(--clay); color: #fff; font-weight: 700; }
 @media (hover: hover) {
-  #drillingNewHole:hover:enabled, #drillingAddLayer:hover:enabled, #drillingDownload:hover:enabled { background: var(--brand-press); border-color: var(--brand-press); }
+  #drillingNewHole:hover:enabled, #drillingNextHole:hover:enabled, #drillingAddLayer:hover:enabled, #drillingDownload:hover:enabled { background: var(--brand-press); border-color: var(--brand-press); }
   #drillingCorePhoto:hover:enabled { background: var(--clay-press); border-color: var(--clay-press); }
 }
 #drillingHoleList { display: grid; gap: 10px; margin-top: 14px; }
@@ -902,7 +902,14 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 #drillingForm input, #drillingForm textarea { width: 100%; min-width: 0; max-width: 100%; min-height: 52px; font-size: 17px; font-weight: 400; color: var(--ink); }
 #drillingForm input[type=date] { display: block; -webkit-appearance: none; appearance: none; text-align: left; }
 #drillingForm input[type=date]::-webkit-date-and-time-value { text-align: left; }
-#drillingLayerTo { font-size: 22px !important; font-weight: 700 !important; }
+#drillingLayerTo { font-size: 20px !important; font-weight: 700 !important; }
+/* The new-layer form stays near one phone screen: label beside the depth, smaller chips (still ≥ 40px for gloves), one scrolling row of notes. */
+#drillingLayerForm { padding: 14px 12px 8px; }
+#drillingLayerStart { margin: 0 0 8px; font-size: 14px; color: var(--ink-2); }
+#drillingForm .drilling-depth-field { flex-direction: row; align-items: center; gap: 10px; margin-bottom: 10px; white-space: nowrap; }
+#drillingForm .drilling-depth-field input { flex: 1; min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
+#drillingLayerForm label { margin-bottom: 10px; }
+#drillingLayerNote { min-height: 0 !important; }
 #drillingLayers { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .drilling-layer { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
 .drilling-layer[data-editing="true"] { border-color: var(--clay); box-shadow: inset 0 0 0 1px var(--clay); }
@@ -912,21 +919,32 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .drilling-layer-tools { display: flex; gap: 6px; flex-shrink: 0; }
 .drilling-layer-tools button { min-height: 48px; padding: 6px 14px; }
 .drilling-layer-color { display: flex; align-items: center; gap: 8px; }
-.drilling-chip-group { margin: 4px 0 14px; }
-.drilling-chip-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--ink-2); }
-.drilling-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.drilling-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 52px !important; padding: 8px 16px !important; border-radius: 999px !important; font-size: 16px; text-align: left; }
-.drilling-swatch { display: inline-block; flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(35, 31, 24, .35); }
+.drilling-chip-group { margin: 0 0 10px; }
+.drilling-chip-title { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.drilling-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.drilling-chips-scroll { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
+.drilling-chips-scroll::-webkit-scrollbar { display: none; }
+.drilling-chips-scroll .drilling-chip { flex-shrink: 0; white-space: nowrap; }
+.drilling-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 42px !important; padding: 4px 9px !important; border-radius: 999px !important; font-size: 15px; line-height: 1.2; text-align: left; }
+.drilling-swatch { display: inline-block; flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(35, 31, 24, .35); }
 .drilling-swatch[data-unknown] { background: repeating-linear-gradient(45deg, var(--paper-2) 0 4px, var(--surface) 4px 8px); }
 #drillingSoilOther { margin-top: 8px; }
 .drilling-layer-actions { display: grid; gap: 8px; }
 #drillingCancelLayer { min-height: 52px; }
 .drilling-core { margin: 18px 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); }
 .drilling-core h4 { margin: 0 0 10px; font-size: 17px; }
-#drillingCorePreview img { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: var(--radius-s); background: var(--paper-2); }
-#drillingCorePreview p { margin: 6px 0 12px; font-size: 14px; color: var(--ink-2); }
+#drillingCorePreview { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+#drillingCorePreview:not(:empty) { margin-bottom: 12px; }
+.drilling-core-item { margin: 0; min-width: 0; }
+.drilling-core-item img { display: block; width: 100%; height: 160px; object-fit: contain; border-radius: var(--radius-s); background: var(--paper-2); }
+.drilling-core-item figcaption { margin: 4px 0 6px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.drilling-core-lead { display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-weight: 700; }
+.drilling-core-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.drilling-core-tools button { flex: 1 1 auto; min-height: 44px; padding: 4px 6px; font-size: 14px; white-space: nowrap; }
 .drilling-file-input, #nativeCameraInput { position: absolute; width: 1px !important; height: 1px; min-height: 0 !important; padding: 0 !important; border: 0 !important; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
-#drillingDeleteHole { margin-top: 8px; min-height: 52px; }
+.drilling-bottom-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 4px; }
+#drillingNextHole { min-height: 52px; padding: 8px 18px; font-size: 17px; font-weight: 700; background: var(--brand); border-color: var(--brand); color: #fff; }
+#drillingDeleteHole { min-height: 44px; padding: 6px 14px; font-size: 14px; font-weight: 500; }
 #drillingExportList { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 6px; }
 #drillingExportList label { display: flex; align-items: center; gap: 12px; min-height: 52px; margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-weight: 600; }
 #drillingExportList input[type=checkbox] { width: 28px !important; height: 28px; min-height: 28px; }

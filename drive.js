@@ -169,18 +169,18 @@ export async function uploadDayDoc(day,docBlob,folderId=null,{name:customName}={
  return {...file,webViewLink:file.webViewLink||`https://docs.google.com/document/d/${encodeURIComponent(file.id)}/edit`};
 }
 
-export function formatPhotoFileName(photo){
+// stem replaces the day_number_uuid part (e.g. a drilling hole number); the extension always follows the MIME type.
+export function formatPhotoFileName(photo,stem=''){
  const day=photo.workDay||'unknown-day';
  const num=Number.isSafeInteger(photo.photoNumber)?String(photo.photoNumber).padStart(3,'0'):'000';
  const uuidPart=(photo.id||'').split('-')[0]||crypto.randomUUID().slice(0,8);
  const ext=photo.mime==='image/png'?'.png':photo.mime==='image/webp'?'.webp':'.jpg';
- return `${day}_${num}_${uuidPart}${ext}`;
+ return `${stem||`${day}_${num}_${uuidPart}`}${ext}`;
 }
 
-export async function uploadOriginalPhoto(photo,blob,folderId=null,onProgress=null){
+export async function uploadOriginalPhoto(photo,blob,folderId=null,fileName=formatPhotoFileName(photo)){
  if(!blob)throw new DriveError('input','缺少原始影像檔案');
  if(folderId)await verifyFolder(folderId);
- const fileName=formatPhotoFileName(photo);
  const boundary=`fieldPhotoNotebook_${crypto.randomUUID().replaceAll('-','')}`;
  const meta={
   name:fileName,
