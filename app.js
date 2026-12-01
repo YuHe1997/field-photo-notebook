@@ -5,7 +5,7 @@ import {nuke1Docx,nuke1PlacementKey,nuke1Placements,splitNuke1Groups,nuke1SlotOf
 import {emptyShanhuaForm,fillShanhuaFixedDefaults,validateShanhuaForm,rocDate,SHANHUA_PROJECT_NAME,SHANHUA_CARRY_FIELDS,previousWorkContent,previousShanhuaForm} from './shanhua-form.js';
 import {shanhuaDocx} from './shanhua-docx.js';
 import {getShanhuaFile,saveShanhuaFile,removeShanhuaFile} from './shanhua-store.js';
-import {PROJECTS,DEFAULT_PROJECT,projectOf,projectInfo,projectKey,daysKey,monitoringDraftKey,backupRecord,restoreProjectRecords,numberIdentity} from './projects.js';
+import {PROJECTS,PROJECT_KINDS,projectsOfKind,DEFAULT_PROJECT,projectOf,projectInfo,projectKey,daysKey,monitoringDraftKey,backupRecord,restoreProjectRecords,numberIdentity} from './projects.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
 const isNanke=()=>currentProject===DEFAULT_PROJECT;
@@ -849,7 +849,7 @@ function buildShanhuaUI(){
  const reset=text('button','以新草稿覆寫');reset.id='shanhuaResetDraft';reset.type='button';reset.hidden=true;
  reset.onclick=()=>{if(!confirm('確定以新草稿覆寫此日無法讀取的草稿？原草稿將被取代。'))return;try{const storage=safeGetLocalStorage();if(!storage)throw Error('本機儲存空間無法使用');let remembered={};try{remembered=JSON.parse(storage.getItem(SHANHUA_REMEMBER_KEY)||'{}');}catch{ /* Invalid remembered JSON must not block an explicit reset. */ }const fresh=emptyShanhuaForm(shanhuaDay,remembered);storage.setItem(monitoringDraftKey(shanhuaDay,SHANHUA_ID),JSON.stringify(fresh));shanhuaDay=null;hydrateShanhuaUI();}catch(e){status.textContent='未完成：'+e.message;}};
  output.append(download,cloud,status,reset);
- const other=document.createElement('details');other.id='shanhuaOtherExport';other.append(text('summary','Word / TAR 進階備份'));const tools=text('div','');tools.className='actions';other.append(tools);box.append(other);return box;
+ box.append(advancedExport('shanhuaOtherExport'));return box;
 }
 function readShanhuaDrafts(){
  const storage=safeGetLocalStorage(),drafts={},prefix=monitoringDraftKey('',SHANHUA_ID);
@@ -997,7 +997,7 @@ function buildNuke1UI(){
  const download=text('button','下載 Word');download.id='nuke1Download';download.type='button';download.onclick=()=>runNuke1(downloadNuke1Doc);
  const cancel=text('button','取消製作');cancel.id='nuke1Cancel';cancel.type='button';cancel.hidden=true;cancel.onclick=()=>nuke1Controller?.abort();
  const progress=text('p','');progress.id='nuke1ExportStatus';progress.setAttribute('role','status');const upload=text('button','依日期上傳母檔');upload.id='nuke1UploadMaster';upload.type='button';upload.disabled=true;const uploadNote=text('p','下一版提供');uploadNote.id='nuke1UploadNote';const uploadWrap=text('div','');uploadWrap.className='nuke1-upload-wrap';uploadWrap.append(upload,uploadNote);const actions=text('div','');actions.className='nuke1-output-actions';actions.append(download,uploadWrap);output.append(actions,cancel,progress);
- const other=document.createElement('details');other.id='nuke1OtherExport';other.append(text('summary','Word / TAR 進階備份'));const tools=text('div','');tools.className='actions';other.append(tools);box.append(other);return box;
+ box.append(advancedExport('nuke1OtherExport'));return box;
 }
 function readNuke1Drafts(){
  const storage=safeGetLocalStorage(),drafts={},prefix=monitoringDraftKey('',NUKE1_ID);
@@ -1083,27 +1083,46 @@ async function runNuke1(action){
  try{await action();}catch(error){$('nuke1Status').textContent='未完成：'+error.message;}finally{nuke1Working=false;for(const input of nuke1Controls())input.disabled=!nuke1Ready;updateNuke1Previous();renderNuke1Export();}
 }
 window.addEventListener('beforeunload',e=>{if(nuke1Dirty||nuke1Working){e.preventDefault();e.returnValue='';}});
+function advancedExport(id){const other=document.createElement('details');other.id=id;other.append(text('summary','Word / TAR 進階備份'));const tools=text('div','');tools.className='actions';other.append(tools);return other;}
+function buildDrillingUI(){
+ const box=text('div','');box.id='drillingMonitoring';box.append(text('h2','鑽探紀錄表'));
+ const note=text('p','逐孔紀錄表（孔號、座標、鑽探深度、標高、分層土色／土質／備註、土芯照）將在下一版提供；空白表在共用雲端硬碟 南科嘉義二期 /鑽探紀錄 資料夾。');note.className='export-note';
+ box.append(note,advancedExport('drillingOtherExport'));return box;
+}
+// One monitoring panel per monitoringFormat. A panel with otherExport takes the shared photo tools.
+const MONITORING_PANELS={
+ nanke:{panel:'nankeMonitoring',tab:'監看表單'},
+ shanhua:{panel:'shanhuaMonitoring',otherExport:'shanhuaOtherExport',hydrate:hydrateShanhuaUI,tab:'監看表單'},
+ nuke1:{panel:'nuke1Monitoring',otherExport:'nuke1OtherExport',hydrate:hydrateNuke1UI,tab:'監看表單'},
+ drilling:{panel:'drillingMonitoring',otherExport:'drillingOtherExport',tab:'鑽探紀錄'}
+};
+function syncProjectPickers(){
+ const kind=projectInfo(currentProject).kind;$('projectKind').value=kind;
+ $('project').replaceChildren(...projectsOfKind(kind).map(p=>{const option=text('option',p.shortName);option.value=p.id;option.title=p.name;return option;}));$('project').value=currentProject;
+}
 let projectUIReady=false,sharedToolSlots=[],nankeAlsoDoc=true;
 function renderProjectUI(){
  if(!projectUIReady){
   projectUIReady=true;nankeAlsoDoc=$('photoAlsoDoc').checked;ensureNuke1SlotField();
-  for(const p of PROJECTS){const option=text('option',p.shortName);option.value=p.id;option.title=p.name;$('project').append(option);}
-  const wrapper=document.createElement('div');wrapper.id='nankeMonitoring';wrapper.append(...$('monitoring').childNodes);$('monitoring').append(wrapper,buildShanhuaUI(),buildNuke1UI());
+  for(const k of PROJECT_KINDS)if(projectsOfKind(k.id).length){const option=text('option',k.label);option.value=k.id;$('projectKind').append(option);}
+  const wrapper=document.createElement('div');wrapper.id='nankeMonitoring';wrapper.append(...$('monitoring').childNodes);$('monitoring').append(wrapper,buildShanhuaUI(),buildNuke1UI(),buildDrillingUI());
   const shared=[...['exportWord','backup','persist','storage','photoDriveExport'].map($),$('restore').parentElement];
   sharedToolSlots=shared.map(node=>{const slot=document.createComment('shared project photo tool');node.before(slot);return {node,slot};});
-  // Defense in depth: hidden Nanke controls must not dispatch for Shanhua.
+  // Defense in depth: hidden Nanke controls must not dispatch for other projects.
   document.addEventListener('click',e=>{if(!isNanke()&&e.target.closest('#nankeMonitoring,#masterSetupDialog,#scopePhrasePanel')){e.preventDefault();e.stopImmediatePropagation();}},true);
  }
- $('project').value=currentProject;$('projectName').textContent=projectInfo(currentProject).name;
+ syncProjectPickers();$('projectName').textContent=projectInfo(currentProject).name;
  $('areaDatasetNote').hidden=!projectInfo(currentProject).areaReference;
- $('nankeMonitoring').hidden=!isNanke();$('shanhuaMonitoring').hidden=!isShanhua();$('nuke1Monitoring').hidden=!isNuke1();$('nuke1SlotField').hidden=!isNuke1()||!edit;
- if(isShanhua())hydrateShanhuaUI();
- if(isNuke1())hydrateNuke1UI();
+ const panel=MONITORING_PANELS[projectInfo(currentProject).monitoringFormat];
+ for(const p of Object.values(MONITORING_PANELS))$(p.panel).hidden=p!==panel;
+ $('nuke1SlotField').hidden=!isNuke1()||!edit;
+ document.querySelector('[data-tab="monitoring"] .tab-label').textContent=panel.tab;
+ panel.hydrate?.();
  $('scopePhrasePanel').hidden=!isNanke();
  for(const {node,slot} of sharedToolSlots){
-  if(isNanke())slot.after(node);
-  else if(node.id==='photoDriveExport')$(isShanhua()?'shanhuaOtherExport':'nuke1OtherExport').before(node);
-  else $(isShanhua()?'shanhuaOtherExport':'nuke1OtherExport').querySelector('.actions').append(node);
+  if(!panel.otherExport)slot.after(node);
+  else if(node.id==='photoDriveExport')$(panel.otherExport).before(node);
+  else $(panel.otherExport).querySelector('.actions').append(node);
  }
  $('photoAlsoDoc').parentElement.hidden=!isNanke();
  if(!isNanke())$('photoAlsoDoc').checked=false;
@@ -1122,7 +1141,7 @@ async function changeProject(id){
  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
  if(isNanke())nankeAlsoDoc=$('photoAlsoDoc').checked;
  const nextProject=projectOf({projectId:id});localStorage.setItem(PROJECT_KEY,nextProject);
- dayTransitioning=true;$('project').disabled=$('workDay').disabled=$('newDay').disabled=true;
+ dayTransitioning=true;$('projectKind').disabled=$('project').disabled=$('workDay').disabled=$('newDay').disabled=true;
  try{
  currentProject=nextProject;
  dayState=readDays();activeDay=dayState.active;monDisplayedDay=null;
@@ -1132,10 +1151,11 @@ async function changeProject(id){
  $('photoDriveFolder').value=readOptionalSetting(projectKey(PHOTO_FOLDER_KEY,currentProject))||'';$('photoDrivePath').value=savedFolderPath(projectKey(PHOTO_FOLDER_KEY,currentProject),$('photoDriveFolder').value)||($('photoDriveFolder').value?'已儲存的資料夾（請重新選擇）':'');
  await load();if(active==='editor')tab('photos');else tab(active);
  say(`已切換專案：${projectInfo(currentProject).shortName}`);
- }finally{dayTransitioning=false;$('project').disabled=$('workDay').disabled=$('newDay').disabled=false;}
+ }finally{dayTransitioning=false;$('projectKind').disabled=$('project').disabled=$('workDay').disabled=$('newDay').disabled=false;}
  if(isNanke())updateMonUI();monitoringControls();
 }
-$('project').onchange=()=>run(async()=>{try{await changeProject($('project').value);}finally{$('project').value=currentProject;}});
+$('project').onchange=()=>run(async()=>{try{await changeProject($('project').value);}finally{syncProjectPickers();}});
+$('projectKind').onchange=()=>run(async()=>{try{await changeProject(projectsOfKind($('projectKind').value)[0].id);}finally{syncProjectPickers();}});
 async function changeDay(day){
   if(!validDay(day))throw Error('日期請使用有效 YYYY-MM-DD');
   if(isShanhua()&&shanhuaReady)saveShanhuaDraft();
@@ -1578,7 +1598,7 @@ $('restoreMonTemplate').onclick=()=>{
 };
 // The offline download and Drive export use the same committed snapshot preparation.
 async function prepareMonitoringDay({day=displayedDay(),formData=readMonInputs()}={}){
- if(!isNanke())throw Error(isShanhua()?'善化監看紀錄表將在下一版提供':'核一監看紀錄表將在下一版提供');
+ if(!isNanke())throw Error('此專案不使用南科監看紀錄表');
  const snapshot=projectSnapshot(await db.snapshot()),byId=new Map(snapshot.photos.map(p=>[p.id,p]));
  const included=snapshot.groups.filter(g=>g.workDay===day||g.photoIds.some(id=>byId.has(id)&&workDayOf(byId.get(id))===day)).sort(compareGroups);
  const prepared=included.length?await preparePhotoGroups(snapshot,included.map(g=>g.id)):[];

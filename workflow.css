@@ -220,12 +220,16 @@ details { min-width: 0; }
   border-radius: 999px;
 }
 
-/* 專案先於工作日；完整名稱在深綠卡片上維持可讀對比。 */
+/* 類型與專案並排（類型只有兩個字），其餘整列；完整名稱在深綠卡片上維持可讀對比。 */
 .today-card > label { display: block; margin: 0; color: #eef6ee; }
-#project { display: block; width: 100%; min-width: 0; margin-top: 4px; }
+.today-card > :not(label) { grid-column: 1 / -1; }
+#projectKind, #project { display: block; width: 100%; min-width: 0; margin-top: 4px; }
 .today-card #projectName { color: #e1ebdc; font-size: 12px; line-height: 1.5; margin: 8px 0 12px; overflow-wrap: anywhere; }
 /* 今日卡片：深綠，全頁視覺重心 */
 .today-card {
+  display: grid;
+  grid-template-columns: minmax(0, 6.5em) minmax(0, 1fr);
+  column-gap: 10px;
   margin-top: 14px;
   padding: 14px 14px 12px;
   color: #fff;
@@ -574,7 +578,7 @@ article {
   font-weight: 750;
   letter-spacing: 0;
 }
-.step-card, #unifiedExport > section, #shanhuaMonitoring > #photoDriveExport, #nuke1Monitoring > #photoDriveExport {
+.step-card, #unifiedExport > section, #shanhuaMonitoring > #photoDriveExport, #nuke1Monitoring > #photoDriveExport, #drillingMonitoring > #photoDriveExport {
   padding: 16px;
   margin: 12px 0 18px;
   border: 1px solid var(--line);
@@ -582,7 +586,7 @@ article {
   background: var(--surface);
   box-shadow: var(--shadow-1);
 }
-.step-card h3, #unifiedExport > section h3, #shanhuaMonitoring > #photoDriveExport h3, #nuke1Monitoring > #photoDriveExport h3 { margin-top: 0; }
+.step-card h3, #unifiedExport > section h3, #shanhuaMonitoring > #photoDriveExport h3, #nuke1Monitoring > #photoDriveExport h3, #drillingMonitoring > #photoDriveExport h3 { margin-top: 0; }
 .monitoring-template { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
 .monitoring-template > button { width: 100%; margin: 0; }
 .monitoring-template > button:nth-child(n+3) { grid-column: 1 / -1; }
@@ -626,9 +630,9 @@ body.keyboard-open header nav { display: none; }
 #photoDriveExport > button:first-of-type { margin-bottom: 4px; }
 .daily-folder-option { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: 15.5px; line-height: 1.5; }
 #photoDrivePath, #monitoringDrivePath { text-overflow: ellipsis; }
-#monitoringOtherExport, #shanhuaOtherExport, #nuke1OtherExport { margin-top: 24px; padding: 0 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-l); }
-#monitoringOtherExport summary, #shanhuaOtherExport summary, #nuke1OtherExport summary { font-weight: 700; padding: 14px 0; }
-#monitoringOtherExport .actions, #shanhuaOtherExport .actions, #nuke1OtherExport .actions { gap: 8px; }
+#monitoringOtherExport, #shanhuaOtherExport, #nuke1OtherExport, #drillingOtherExport { margin-top: 24px; padding: 0 16px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-l); }
+#monitoringOtherExport summary, #shanhuaOtherExport summary, #nuke1OtherExport summary, #drillingOtherExport summary { font-weight: 700; padding: 14px 0; }
+#monitoringOtherExport .actions, #shanhuaOtherExport .actions, #nuke1OtherExport .actions, #drillingOtherExport .actions { gap: 8px; }
 #masterBuild { font-size: 12px; color: var(--ink-muted); }
 
 /* 一般資訊提示 */
@@ -734,7 +738,7 @@ body.keyboard-open header nav { display: none; }
   header, main, footer { padding-left: 14px; padding-right: 14px; }
   #status { width: calc(100% - 28px); }
   #groupList > article { padding: 14px 12px 12px 18px; }
-  .step-card, #unifiedExport > section, #shanhuaMonitoring > #photoDriveExport, #nuke1Monitoring > #photoDriveExport { padding: 14px; }
+  .step-card, #unifiedExport > section, #shanhuaMonitoring > #photoDriveExport, #nuke1Monitoring > #photoDriveExport, #drillingMonitoring > #photoDriveExport { padding: 14px; }
   #monForm fieldset, #shanhuaForm fieldset, #nuke1Form fieldset { padding: 16px 12px 6px; }
   .monitoring-template button { padding: 8px; }
   .coordinate-album-header { flex-wrap: wrap; }

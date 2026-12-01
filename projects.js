@@ -1,10 +1,18 @@
 import {validDay,workDayOf} from './core.js';
 export const DEFAULT_PROJECT='nanke-chiayi-2';
-export const PROJECTS=Object.freeze([
- Object.freeze({id:DEFAULT_PROJECT,name:'南部科學園區嘉義園區二期考古遺址監看計畫',shortName:'南科嘉義二期',areaReference:true,monitoringFormat:'nanke'}),
- Object.freeze({id:'shanhua-1350pscp',name:'臺南市善化區光復路至文昌路1350PSCP汰換管線工程施工監看計畫',shortName:'善化 1350PSCP 汰換管線',areaReference:false,monitoringFormat:'shanhua'}),
- Object.freeze({id:'nuke1-monitoring',name:'核能一廠三號低放射性廢棄物貯存庫暨土石方暫置場興建工程',shortName:'核一監看案',areaReference:false,monitoringFormat:'nuke1'})
+// Picker order; a kind with no project stays out of the picker.
+export const PROJECT_KINDS=Object.freeze([
+ Object.freeze({id:'drilling',label:'鑽探'}),
+ Object.freeze({id:'monitoring',label:'監看'}),
+ Object.freeze({id:'excavation',label:'發掘'})
 ]);
+export const PROJECTS=Object.freeze([
+ Object.freeze({id:DEFAULT_PROJECT,name:'南部科學園區嘉義園區二期考古遺址監看計畫',shortName:'南科嘉義二期',areaReference:true,monitoringFormat:'nanke',kind:'monitoring'}),
+ Object.freeze({id:'shanhua-1350pscp',name:'臺南市善化區光復路至文昌路1350PSCP汰換管線工程施工監看計畫',shortName:'善化 1350PSCP 汰換管線',areaReference:false,monitoringFormat:'shanhua',kind:'monitoring'}),
+ Object.freeze({id:'nuke1-monitoring',name:'核能一廠三號低放射性廢棄物貯存庫暨土石方暫置場興建工程',shortName:'核一監看案',areaReference:false,monitoringFormat:'nuke1',kind:'monitoring'}),
+ Object.freeze({id:'nanke-chiayi-2-drilling',name:'南部科學園區嘉義園區二期考古鑽探',shortName:'南科嘉義二期鑽探',areaReference:true,monitoringFormat:'drilling',kind:'drilling'})
+]);
+export const projectsOfKind=kind=>PROJECTS.filter(p=>p.kind===kind);
 // Unknown identifiers fail closed to the legacy project, never to Shanhua.
 export const projectOf=record=>PROJECTS.some(p=>p.id===record?.projectId)?record.projectId:DEFAULT_PROJECT;
 export const projectInfo=id=>PROJECTS.find(p=>p.id===id)||PROJECTS[0];
