@@ -2538,7 +2538,7 @@ async function refreshUpdate({fetchNew=true}={}){
  lastUpdateCheck=Date.now();
  const {current,release}=await checkForUpdate(updateRegistration,navigator.serviceWorker.controller,{fetchNew});
  $('appVersion').textContent=versionLabel(current);
- if(release){offeredRelease=release;$('updateBanner').hidden=updateDismissed;$('dialogUpdateNow').hidden=false;}
+ if(release){offeredRelease=release;$('updateBanner').hidden=updateDismissed;$('dialogUpdateNow').hidden=false;$('headerUpdate').classList.add('has-update');$('headerUpdate').textContent='有新版';}
  return release;
 }
 function startUpdate(status){const reason=updateBlocker();if(reason){status.textContent=reason;return;}location.href=updatePageUrl(offeredRelease,document.baseURI);}
@@ -2552,6 +2552,20 @@ $('checkUpdate').onclick=async()=>{
  try{const release=await refreshUpdate();status.textContent=release?`有新版本 Release ${release}，可以更新。`:'已是最新版。';}
  catch{status.textContent='目前無法連線檢查更新，請有網路時再試。';}
  finally{$('checkUpdate').disabled=false;}
+};
+// Header button: one tap checks, and goes straight to the update page when a newer build is ready.
+$('headerUpdate').onclick=async()=>{
+ const button=$('headerUpdate');
+ if(!updateRegistration){say('這個瀏覽器還沒準備好離線程式，暫時無法更新；請重新開啟 App 再試。');return;}
+ button.disabled=true;
+ try{
+  if(!offeredRelease)say('正在檢查更新…');
+  const release=offeredRelease||await refreshUpdate();
+  if(!release){say(`已是最新版（${$('appVersion').textContent}）。`);return;}
+  const reason=updateBlocker();if(reason){say(reason);return;}
+  location.href=updatePageUrl(release,document.baseURI);
+ }catch{say('目前無法連線檢查更新，請有網路時再試。');}
+ finally{button.disabled=false;}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&dueForCheck(lastUpdateCheck,Date.now()))refreshUpdate().catch(()=>{});});
 if('serviceWorker' in navigator&&isSecureContext)run(async()=>{const registration=await navigator.serviceWorker.register('./sw.js',{scope:'./'});await navigator.serviceWorker.ready;const update=()=>{$('offline').textContent=navigator.serviceWorker.controller?'離線殼已受控制；照片只存 IndexedDB，仍需備份。':'離線殼已安裝，重新載入後確認控制。';refreshUpdate({fetchNew:false}).catch(()=>{});};updateRegistration=registration;registration.addEventListener('updatefound',()=>refreshUpdate({fetchNew:false}).catch(()=>{}));update();navigator.serviceWorker.addEventListener('controllerchange',update);refreshUpdate().catch(()=>{});});

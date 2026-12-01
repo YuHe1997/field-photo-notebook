@@ -220,6 +220,19 @@ details { min-width: 0; }
   border-radius: 999px;
 }
 
+#headerUpdate {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 6px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--surface);
+  color: var(--brand);
+  border-color: var(--line);
+  border-radius: 999px;
+}
+#headerUpdate.has-update { background: var(--clay); color: #fff; border-color: var(--clay); }
+
 /* 類型與專案並排（類型只有兩個字），其餘整列；完整名稱在深綠卡片上維持可讀對比。 */
 .today-card > label { display: block; margin: 0; color: #eef6ee; }
 .today-card > :not(label) { grid-column: 1 / -1; }
