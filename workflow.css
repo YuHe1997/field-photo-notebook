@@ -582,7 +582,7 @@ article {
   font-weight: 750;
   letter-spacing: 0;
 }
-.step-card, #unifiedExport > section, #shanhuaMonitoring > #photoDriveExport, #nuke1Monitoring > #photoDriveExport, #drillingMonitoring > #photoDriveExport {
+.step-card, #unifiedExport > section, #shanhuaMonitoring > #photoDriveExport, #nuke1Monitoring > #photoDriveExport, #holes > #photoDriveExport {
   padding: 16px;
   margin: 12px 0 18px;
   border: 1px solid var(--line);
@@ -590,7 +590,7 @@ article {
   background: var(--surface);
   box-shadow: var(--shadow-1);
 }
-.step-card h3, #unifiedExport > section h3, #shanhuaMonitoring > #photoDriveExport h3, #nuke1Monitoring > #photoDriveExport h3, #drillingMonitoring > #photoDriveExport h3 { margin-top: 0; }
+.step-card h3, #unifiedExport > section h3, #shanhuaMonitoring > #photoDriveExport h3, #nuke1Monitoring > #photoDriveExport h3, #holes > #photoDriveExport h3 { margin-top: 0; }
 .monitoring-template { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
 .monitoring-template > button { width: 100%; margin: 0; }
 .monitoring-template > button:nth-child(n+3) { grid-column: 1 / -1; }
@@ -638,6 +638,34 @@ body.keyboard-open header nav { display: none; }
 #monitoringOtherExport summary, #shanhuaOtherExport summary, #nuke1OtherExport summary, #drillingOtherExport summary { font-weight: 700; padding: 14px 0; }
 #monitoringOtherExport .actions, #shanhuaOtherExport .actions, #nuke1OtherExport .actions, #drillingOtherExport .actions { gap: 8px; }
 #masterBuild { font-size: 12px; color: var(--ink-muted); }
+#driveExport { padding-top: 4px; padding-bottom: 4px; }
+#driveExport p:empty, #shareStatus:empty { margin: 0; }
+.standalone-only { margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.standalone-only > button { width: 100%; }
+.upload-options summary { font-weight: 700; color: var(--ink-2); }
+.upload-options-summary { font-weight: 400; font-size: 14px; color: var(--ink-muted); }
+.share-actions { display: grid; gap: 8px; }
+.share-actions > button { width: 100%; min-height: 54px; font-size: 17px; margin: 0; }
+#shareStatus { font-size: 14.5px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+.share-again { margin-top: 8px; min-height: 48px; background: var(--brand); border-color: var(--brand); color: #fff; }
+
+/* 新版提示：放在主畫面最上方，任何專案都看得到 */
+.update-banner { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--brand); border-radius: var(--radius-l); background: var(--brand-soft); color: var(--brand); }
+.update-banner p { margin: 0; }
+.update-banner strong { display: block; font-size: 16.5px; }
+.update-banner span { display: block; font-size: 14px; color: var(--ink-2); }
+.update-banner .actions { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 10px; }
+.update-banner .actions > button { width: 100%; margin: 0; min-height: 48px; }
+#updateNow { background: var(--brand); border-color: var(--brand); color: #fff; }
+.update-banner-status:empty { display: none; }
+.update-banner-status { margin-top: 8px !important; font-size: 14px; font-weight: 600; color: var(--warn-ink); }
+.app-version { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-2); }
+.app-version p { margin: 0 0 8px; }
+.app-version .actions { gap: 8px; }
+#dialogUpdateNow { background: var(--brand); border-color: var(--brand); color: #fff; }
+#updateCheckStatus { font-size: 14.5px; font-weight: 600; color: var(--ink-2); }
+#updateCheckStatus:empty { margin: 0; }
+.app-version details summary { font-size: 14px; color: var(--ink-muted); min-height: 40px; padding: 8px 0; }
 
 /* 一般資訊提示 */
 .sync-notice, .home-screen-storage-note { overflow-wrap: anywhere; }
@@ -742,7 +770,7 @@ body.keyboard-open header nav { display: none; }
   header, main, footer { padding-left: 14px; padding-right: 14px; }
   #status { width: calc(100% - 28px); }
   #groupList > article { padding: 14px 12px 12px 18px; }
-  .step-card, #unifiedExport > section, #shanhuaMonitoring > #photoDriveExport, #nuke1Monitoring > #photoDriveExport, #drillingMonitoring > #photoDriveExport { padding: 14px; }
+  .step-card, #unifiedExport > section, #shanhuaMonitoring > #photoDriveExport, #nuke1Monitoring > #photoDriveExport, #holes > #photoDriveExport { padding: 14px; }
   #monForm fieldset, #shanhuaForm fieldset, #nuke1Form fieldset { padding: 16px 12px 6px; }
   .monitoring-template button { padding: 8px; }
   .coordinate-album-header { flex-wrap: wrap; }
@@ -904,11 +932,19 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 #drillingExportList input[type=checkbox] { width: 28px !important; height: 28px; min-height: 28px; }
 #drillingCloud { margin: 12px 0; }
 #drillingCloud summary { padding: 12px 0; font-weight: 700; cursor: pointer; }
-/* While a hole is open the page shows only that hole: shared photo tools come back on the hole list. */
-#drillingMonitoring[data-editing="true"] > :is(#photoDriveExport, #drillingOtherExport) { display: none; }
 #drillingCloud input { width: 100%; min-width: 0; }
 #drillingCloud button, #drillingCsv { width: 100%; min-height: 52px; margin: 0 0 8px; }
 #drillingMonitoring.is-working { cursor: progress; }
+/* 鑽探：鑽探紀錄分頁的開始畫面與備份提醒，孔列表分頁的備份卡 */
+#drillingStartNew, #drillingBackupNow { width: 100%; min-height: 56px; font-size: 18px; background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+#drillingResume { width: 100%; min-height: 56px; margin-top: 10px; font-size: 18px; font-weight: 700; }
+.drilling-nudge { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--clay); border-radius: var(--radius-l); background: var(--warn-bg); color: var(--warn-ink); }
+.drilling-nudge p { flex: 1; margin: 0; font-weight: 700; }
+#drillingNudgeBackup { flex-shrink: 0; min-height: 48px; }
+.drilling-backup-last { margin: 0 0 4px; font-size: 17px; font-weight: 700; }
+.drilling-backup-gap { margin: 0 0 14px; font-weight: 600; color: var(--ink-2); }
+#drillingBackup[data-outstanding="true"] { border-color: var(--clay); }
+#drillingBackup[data-outstanding="true"] .drilling-backup-gap { color: var(--warn-ink); }
 .munsell-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .munsell-tab { min-height: 48px !important; padding: 6px 12px !important; border-radius: 999px !important; font-size: 15px; }
 .munsell-grid { display: grid; grid-template-columns: 2.4em repeat(var(--munsell-columns, 6), minmax(0, 1fr)); gap: 6px; align-items: center; }

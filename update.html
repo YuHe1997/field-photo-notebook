@@ -1,18 +1,71 @@
-<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>現地照片筆記｜安全更新</title><style>body{font:18px/1.65 system-ui,sans-serif;max-width:650px;margin:28px auto;padding:0 20px;background:#f7f7f4;color:#303a34}button,a{font:inherit}button{padding:12px 18px;border:1px solid #87938b;border-radius:9px;background:white;color:inherit}#status{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#344b36}small{display:block}</style><h1>安全更新 App</h1><p>請在原本使用 App 的同一個瀏覽器／入口開啟此頁。不要切換到無痕模式或另一個瀏覽器；主畫面版可能使用不同儲存空間。先完成拍照、上傳或匯出，並確認草稿已儲存，再按更新。</p><p><strong>不清除照片、紀錄集、草稿或操作紀錄。</strong>只更新程式快取；Google 登入可能需要重新操作。不要刪除網站資料或移除主畫面 App。</p><button id="update" type="button">確認已停止操作，安全更新</button><p id="status" role="status" aria-live="polite">尚未更新。</p><p><a id="open" href="./" hidden>開啟更新後的 App</a></p><small>更新工具：production-ui-37。此頁不登入 Google，也不讀寫你的文件。</small><script>
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4efe4"><title>現地照片筆記｜更新 App</title><style>
+:root{--ink:#231f18;--muted:#675e4d;--brand:#1a4a3c;--soft:#e1ebdc;--line:#d9d0bd;--paper:#f4efe4;--warn:#8a3b12;--warn-bg:#fbe9dc}
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.6 system-ui,-apple-system,"PingFang TC","Noto Sans TC",sans-serif;background:var(--paper);color:var(--ink)}
+main{max-width:560px;margin:0 auto;padding:28px 16px 40px}
+h1{font-size:30px;line-height:1.25;margin:0 0 6px}
+.lead{margin:0 0 20px;color:var(--muted)}
+.lead strong{color:var(--brand)}
+ol{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:10px}
+li{display:flex;align-items:center;gap:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fffdf8}
+.mark{flex:0 0 40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:18px;border:2px solid var(--line);color:var(--muted);background:#fff}
+li b{display:block;font-size:17px}
+li small{display:block;font-size:14px;color:var(--muted)}
+li[data-state=active]{border-color:var(--brand)}
+li[data-state=active] .mark{border-color:var(--brand);color:var(--brand);animation:pulse 1.2s ease-in-out infinite}
+li[data-state=done] .mark{background:var(--brand);border-color:var(--brand);color:#fff}
+li[data-state=failed]{border-color:var(--warn);background:var(--warn-bg)}
+li[data-state=failed] .mark{border-color:var(--warn);color:var(--warn)}
+@keyframes pulse{50%{box-shadow:0 0 0 6px var(--soft)}}
+@media (prefers-reduced-motion:reduce){li[data-state=active] .mark{animation:none}}
+button{font:inherit;width:100%;min-height:58px;border-radius:14px;border:1px solid var(--brand);background:var(--brand);color:#fff;font-size:19px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+#status{min-height:1.6em;margin:14px 0;font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
+#status.error{padding:12px 14px;border-radius:12px;background:var(--warn-bg);color:var(--warn)}
+#open{background:#fff;color:var(--brand)}
+details{margin-top:24px;font-size:15px;color:var(--muted)}
+summary{min-height:44px;padding:10px 0;cursor:pointer}
+details p{margin:0 0 10px}
+</style><main>
+<h1>更新 App</h1>
+<p class="lead">換成最新版程式。<strong>不會刪除照片或紀錄。</strong></p>
+<ol>
+ <li id="step-download"><span class="mark">1</span><span><b>下載新版</b><small>從網路取得最新程式</small></span></li>
+ <li id="step-verify"><span class="mark">2</span><span><b>核對檔案</b><small>確認每個程式檔都完整無誤</small></span></li>
+ <li id="step-switch"><span class="mark">3</span><span><b>切換並重新開啟</b><small>改用新版，自動回到 App</small></span></li>
+</ol>
+<button id="update" type="button">開始更新</button>
+<p id="status" role="status" aria-live="polite"></p>
+<button id="open" type="button" hidden>開啟新版 App</button>
+<details><summary>更新前要知道的事</summary>
+<p>請在原本使用 App 的同一個瀏覽器或主畫面圖示開啟此頁。不要切換到無痕模式或另一個瀏覽器，主畫面版可能使用不同的儲存空間。</p>
+<p>只更新程式，不清除照片、紀錄集、草稿或操作紀錄；Google 登入可能需要重新操作。不要刪除網站資料或移除主畫面 App。</p>
+<p>此頁不登入 Google，也不讀寫你的文件。更新工具：production-ui-38。</p>
+</details>
+</main><script>
 const status=document.querySelector('#status'),button=document.querySelector('#update'),openApp=document.querySelector('#open');
+const steps={download:document.querySelector('#step-download'),verify:document.querySelector('#step-verify'),switch:document.querySelector('#step-switch')};
+const order=['download','verify','switch'];
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+let current=null;
+function stage(name){current=name;const at=order.indexOf(name);order.forEach((key,i)=>{steps[key].dataset.state=i<at?'done':i===at?'active':'';steps[key].querySelector('.mark').textContent=i<at?'✓':String(i+1);});}
+function say(text,error=false){status.textContent=text;status.classList.toggle('error',error);}
 async function build(worker){
  if(!worker)return null;
  return new Promise(resolve=>{const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();resolve(null);},700);channel.port1.onmessage=event=>{clearTimeout(timer);channel.port1.close();resolve(event.data?.cache||null);};try{worker.postMessage({type:'GET_BUILD'},[channel.port2]);}catch{clearTimeout(timer);channel.port1.close();resolve(null);}});
 }
-const minimumRelease=Math.max(59,Number(new URL(location.href).searchParams.get('release'))||59);
+const minimumRelease=Math.max(60,Number(new URL(location.href).searchParams.get('release'))||60);
 const modern=value=>/^field-photo-notebook-shell-v\d+(?:-[a-f0-9]{16})?$/.test(value||'')&&Number(value.match(/-v(\d+)(?:-|$)/)[1])>=minimumRelease;
-button.onclick=async()=>{
- button.disabled=true;openApp.hidden=true;
+const appUrl=new URL('./',location.href).href;
+openApp.onclick=()=>location.replace(appUrl);
+async function runUpdate(){
+ button.disabled=true;button.hidden=false;openApp.hidden=true;say('');
  try{
-  if(!('serviceWorker' in navigator))throw Error('此瀏覽器無法管理 App 程式快取；請回原本的瀏覽器操作。');
-  status.textContent='正在檢查更新並核對整套程式檔案…';
-  const registration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});await registration.update();
+  if(!('serviceWorker' in navigator))throw Error('這個瀏覽器無法更新 App。請回到原本使用 App 的瀏覽器再開啟此頁。');
+  stage('download');say('正在下載新版…');
+  const registration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'});
+  try{await registration.update();}catch{throw Error('連不上網路，沒有下載到新版。請確認有網路後再試一次。');}
+  stage('verify');say('正在核對每個程式檔…');
   const deadline=Date.now()+45000;let selected=null;
   while(Date.now()<deadline){
    const waiting=registration.waiting,active=registration.active;
@@ -20,17 +73,26 @@ button.onclick=async()=>{
    if(modern(waitingBuild)){selected=waiting;break;}
    const activeBuild=await build(active);
    if(modern(activeBuild)){selected=active;break;}
-   if(registration.installing?.state==='redundant')throw Error('下載版本不一致或連線中斷，這次未切換；請稍後再試，原資料保留。');
+   if(registration.installing?.state==='redundant')throw Error('下載的檔案不完整或網路中斷，這次沒有切換。請再試一次。');
    await delay(350);
   }
-  if(!selected)throw Error('更新尚未完成，可能是網路或伺服器仍在更新。原資料保留，請稍後重試。');
-  if(selected===registration.waiting){status.textContent='程式檔案已核對，正在切換新版…';selected.postMessage({type:'ACTIVATE_UPDATE'});}
+  if(!selected)throw Error('新版還沒準備好，可能是網路慢或網站正在更新。請稍等一分鐘再試一次。');
+  stage('switch');say('正在切換到新版…');
+  if(selected===registration.waiting)selected.postMessage({type:'ACTIVATE_UPDATE'});
   const activationDeadline=Date.now()+15000;let version;
   while(Date.now()<activationDeadline){version=await build(navigator.serviceWorker.controller);if(modern(version))break;await delay(250);}
-  if(!modern(version))throw Error('尚未確認切換完成，請保留此頁稍後重試；不要清除網站資料。');
-  const url=new URL('./',location.href);openApp.href=url.href;openApp.hidden=false;
-  status.textContent='更新成功：'+version+'。\n請關閉舊的 App 分頁，再由下方連結重開；展開「Word / TAR 進階備份」可查看核心版本。原照片、草稿與操作紀錄沒有清除。';
- }catch(error){status.textContent='未確認更新成功：'+error.message;}
- finally{button.disabled=false;}
-};
+  if(!modern(version))throw Error('還沒確認切換完成。請不要清除網站資料，稍後再試一次。');
+  order.forEach(key=>{steps[key].dataset.state='done';steps[key].querySelector('.mark').textContent='✓';});
+  const release=version.match(/-v(\d+)(?:-|$)/)[1];
+  say(`更新完成：Release ${release}。正在開啟 App…`);
+  button.hidden=true;openApp.hidden=false;openApp.focus();
+  setTimeout(()=>location.replace(appUrl),1500);
+ }catch(error){
+  if(current)steps[current].dataset.state='failed';
+  say(error.message+'\n照片和紀錄都還在。',true);
+  button.textContent='再試一次';
+ }finally{button.disabled=false;}
+}
+button.onclick=runUpdate;
+if(new URL(location.href).searchParams.get('auto')==='1')runUpdate();
 </script></html>

@@ -118,3 +118,22 @@ export function holesCsv(holes,photoLabel=()=>''){
  const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號'],...sortHoles(holes).map(h=>[h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoId?photoLabel(h.corePhotoId):''])];
  return '﻿'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
+
+// What one full .tar holds for a project's holes: each hole's updatedAt and the core photos it carried.
+// Comparing against what the archive contained (not a clock) means a save still queued during the backup counts as not backed up.
+export function backupMark(manifest,projectId){
+ const holes=manifest.drillingHoles.filter(h=>h.projectId===projectId);
+ return {at:manifest.createdAt,holes:Object.fromEntries(holes.map(h=>[h.id,h.updatedAt])),corePhotoIds:holes.flatMap(h=>h.corePhotoId?[h.corePhotoId]:[])};
+}
+export function parseBackupMark(json){
+ try{
+  const m=JSON.parse(json);
+  return m&&Number.isFinite(m.at)&&m.holes&&typeof m.holes==='object'&&!Array.isArray(m.holes)&&Array.isArray(m.corePhotoIds)&&m.corePhotoIds.every(id=>typeof id==='string')?m:null;
+ }catch{return null;}
+}
+// mark null = never backed up: every hole and core photo is outstanding.
+export function backupGap(holes,mark){
+ const saved=mark?.holes??{},photos=new Set(mark?.corePhotoIds??[]);
+ return {holes:holes.filter(h=>saved[h.id]!==h.updatedAt).length,corePhotos:holes.filter(h=>h.corePhotoId&&!photos.has(h.corePhotoId)).length};
+}
+export const lastWorkedHole=holes=>holes.reduce((last,h)=>!last||h.updatedAt>last.updatedAt?h:last,null);
