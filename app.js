@@ -7,7 +7,7 @@ import {shanhuaDocx} from './shanhua-docx.js';
 import {getShanhuaFile,saveShanhuaFile,removeShanhuaFile} from './shanhua-store.js';
 import {PROJECTS,PROJECT_KINDS,projectsOfKind,usesGroups,projectTabs,ALL_TABS,DEFAULT_PROJECT,projectOf,projectInfo,projectKey,daysKey,monitoringDraftKey,backupRecord,restoreProjectRecords,numberIdentity} from './projects.js';
 import {getHoles,getAllHoles,addHoles,putHole,deleteHole} from './drilling-store.js';
-import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,recentSoils,previousHole,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,corePhotoFileStems} from './drilling-form.js';
+import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,recentSoils,previousHole,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,holePhotoIds,holePhotoFileStems} from './drilling-form.js';
 import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
@@ -60,7 +60,7 @@ const say=s=>{
     if($('cameraOverlayStatus')){$('cameraOverlayStatus').textContent=s;$('cameraOverlayStatus').classList.add('is-notice');}
   }
 };
-let photos=[],assets=[],groups=[],selected=new Set(),multi=false,edit=null,editBaseline=null,urls={gallery:[],groups:[],order:[],reference:[],nuke1:[],drilling:[],drillingCore:[]},stream=null,watch=null,gps=null,heading=null,deviceTilt=null,sensorState='尚未啟用',active='camera',starting=false,busy=false,rotating=false,cameraSession=0,zoomState=null,focusState=null,lastFocusedElement=null,directionStatus='尚未啟用',gpsStatus='尚未啟用',activeSessionQueue=Promise.resolve(),constraintApplying=false,commitPromise=null,activeStartupSession=0,sessionReady=false;
+let photos=[],assets=[],groups=[],selected=new Set(),multi=false,edit=null,editBaseline=null,urls={gallery:[],groups:[],order:[],reference:[],nuke1:[],drilling:[],drillingCore:[],drillingSurface:[]},stream=null,watch=null,gps=null,heading=null,deviceTilt=null,sensorState='尚未啟用',active='camera',starting=false,busy=false,rotating=false,cameraSession=0,zoomState=null,focusState=null,lastFocusedElement=null,directionStatus='尚未啟用',gpsStatus='尚未啟用',activeSessionQueue=Promise.resolve(),constraintApplying=false,commitPromise=null,activeStartupSession=0,sessionReady=false;
 const text=(tag,s)=>{const e=document.createElement(tag);e.textContent=s;return e;};
 async function run(fn){try{await fn();}catch(e){say('操作／儲存失敗：'+e.message+'。資料未宣稱成功，請重試或先備份。');}}
 const dayKey=()=>daysKey(currentProject);
@@ -779,7 +779,7 @@ $('returnToEditor').onclick=()=>tab('editor');
 function openEditor(g,ids=[...selected]){if(!canDiscardEditor())return;editingExisting=!!g;edit=structuredClone(g||{id:crypto.randomUUID(),title:'',notes:'',engineering:'',photoIds:ids,createdAt:Date.now(),workDay:activeDay,projectId:currentProject});$('title').value=groupTitle(edit.photoIds);$('engineering').value=edit.engineering;$('nuke1SlotField').hidden=!isNuke1();if(isNuke1())$('nuke1Slot').value=nuke1SlotFor(edit);editBaseline=editorValue();tab('editor');}
 function renderOrder(focus){$('title').value=groupTitle(edit.photoIds);releaseImages('order');$('order').replaceChildren();$('photoInfo').replaceChildren();const previews=text('div','');previews.className='editor-previews';previews.dataset.count=edit.photoIds.length;edit.photoIds.forEach((id,i)=>{const figure=text('figure','');figure.append(photoImage(id,'order'),text('figcaption',compactPhotoLines(photos.find(p=>p.id===id),i)[0]));previews.append(figure);});$('order').append(previews);edit.photoIds.forEach((id,i)=>{const p=photos.find(p=>p.id===id),row=text('article',''),head=text('div',''),controls=text('div','');head.className='photo-row-head';controls.className='photo-row-controls';head.append(text('h3',compactPhotoLines(p,i)[0]));for(const [label,delta] of [['上移',-1],['下移',1]]){const b=text('button',delta<0?'↑':'↓');b.title=label;b.setAttribute('aria-label',`${i+1}. ${photoLabel(p)} ${label}`);b.dataset.photoId=id;b.dataset.action=label;b.disabled=i+delta<0||i+delta>=edit.photoIds.length;b.onclick=()=>{edit.photoIds=move(edit.photoIds,i,delta);renderOrder({id,action:label});say(`${photoLabel(p)} 已${label}至第 ${edit.photoIds.indexOf(id)+1} 張`);};controls.append(b);}const cr=text('button','裁切');cr.title='裁切照片（保持原比例）';cr.setAttribute('aria-label',`${i+1}. ${photoLabel(p)} 裁切`);cr.dataset.photoId=id;cr.dataset.action='裁切';cr.onclick=()=>run(()=>cropPhoto(id));controls.append(cr);const r=text('button','×');r.title='從此組移除';r.setAttribute('aria-label',`${i+1}. ${photoLabel(p)} 從此組移除`);r.dataset.photoId=id;r.dataset.action='從此組移除';r.onclick=()=>{edit.photoIds.splice(i,1);renderOrder({id:edit.photoIds[Math.min(i,edit.photoIds.length-1)],action:'從此組移除'});say(`${photoLabel(p)} 已從此組移除，原始照片仍保留`);};controls.append(r);head.append(controls);row.append(head,photoInfo(p));$('photoInfo').append(row);});if(focus){const controls=[...$('photoInfo').querySelectorAll('button')].filter(b=>b.dataset.photoId===focus.id&&!b.disabled);(controls.find(b=>b.dataset.action===focus.action)||controls[0]||$('addSelected')).focus();}}
 $('compose').onclick=()=>{if(!selected.size){say('請先選照片');return;}openEditor();};$('appendToEditor').onclick=()=>{if(!edit)return;const day=edit.workDay??workDayOf(photos.find(p=>p.id===edit.photoIds[0])??{});if([...selected].some(id=>workDayOf(photos.find(p=>p.id===id))!==day)){say('請勿將不同工作日的照片加入同一記事。');return;}edit.photoIds=[...new Set([...edit.photoIds,...selected])];tab('editor');};$('addSelected').onclick=()=>{if(edit){tab('photos');say('請選取照片，再按「加入目前記事並返回」。');}};$('cancel').onclick=()=>{if(!canDiscardEditor())return;const returnTab=groups.some(g=>g.id===edit?.id)?'groups':'photos';$('editor').hidden=true;edit=null;editBaseline=null;releaseImages('order');render();tab(returnTab);};$('save').onclick=()=>run(async()=>{if(!edit)return;const title=groupTitle(edit.photoIds),g={...edit,title,notes:edit.notes??'',engineering:$('engineering').value,updatedAt:Date.now()};if(isNuke1())g.nuke1Slot=$('nuke1Slot').value;if(edit.title&&edit.title!==title&&!edit.legacyTitle)g.legacyTitle=edit.title;validateGroup(g,new Set(photos.map(p=>p.id)));await db.saveGroup(g,{existing:editingExisting});$('editor').hidden=true;edit=null;editBaseline=null;releaseImages('order');selected.clear();await load();say('紀錄集已儲存');tab('groups');});
-$('backup').onclick=()=>run(async()=>{say('正在建立本機備份（交易快照；不含未提交資料）…');const rawHoles=await getAllHoles(),snapshot=await db.snapshot(),photoIds=new Set(snapshot.photos.map(p=>p.id));let skippedHoles=0;const backupHoles=rawHoles.flatMap(h=>{try{const hole=validateHole(h);return [{...hole,corePhotoIds:hole.corePhotoIds.filter(id=>photoIds.has(id))}];}catch{skippedHoles++;return [];}});const entries=[],records=[];for(const p of snapshot.photos){const blob=snapshot.assets.find(a=>a.id===p.id)?.original;if(!blob)throw Error('原始影像缺失');const path=`originals/${p.id}.bin`;entries.push([path,blob]);records.push({...backupRecord(p),path,size:blob.size,sha256:await digest(blob)});}for(const g of snapshot.groups)validateGroup(g,new Set(snapshot.photos.map(p=>p.id)));const manifest={schema:1,createdAt:Date.now(),snapshotStartedAt:snapshot.startedAt,snapshotCompletedAt:snapshot.completedAt,completeness:'單一唯讀交易中的已提交資料；不含未儲存表單／待存照片／快照之後提交資料。鑽探孔在另一個資料庫，於照片快照前讀取；土芯照已不在本機的孔記為無土芯照',photos:records,drillingHoles:backupHoles,groups:snapshot.groups.map(backupRecord),workDays:readDays(DEFAULT_PROJECT).days,activeWorkDay:readDays(DEFAULT_PROJECT).active??localDay(),numberCounters:db.numberCounters(),activeProject:currentProject,projectStates:Object.fromEntries(PROJECTS.map(p=>[p.id,{...readDays(p.id),numberCounters:db.numberCounters(p.id)}]))};entries.push(['area-reference.json',new Blob([JSON.stringify({schema:1,calculatedAt:Date.now(),meaning:'暫定區界及本次備份時計算的參考；還原照片後仍依 App 當前區界回算，不自動匯入或信任此區界',dataset:AREA_DATA,photos:snapshot.photos.map(p=>({photoId:p.id,reference:areaReference(p)}))},null,2)],{type:'application/json'})]);entries.push(['manifest.json',new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'})],['notes.txt',new Blob([snapshot.groups.map(g=>`${g.title}\n工作日：${g.workDay??'舊版請參照各照片 workDay'}\n工程描述：${g.engineering}\n${g.notes?'舊版備註（保留）：'+g.notes+'\n':''}${g.legacyTitle?'舊版名稱（保留）：'+g.legacyTitle+'\n':''}順序：${g.photoIds.join(', ')}\n`).join('\n')])],['README.txt',new Blob(['原始影像在 originals/；檔名與 MIME 在 manifest.json。GPS 是裝置位置；方向不是可靠鏡頭朝向。相機讀值以按鈕時間為基準，不是曝光資料。舊版 capturedAt / ageAtShutterMs 亦是按鈕時間／年齡。沒有 EXIF 嵌入或雲端同步。'])]);const archive=await tar(entries),url=URL.createObjectURL(archive),a=document.createElement('a');a.href=url;a.download=`field-notebook-${Date.now()}.tar`;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);recordDrillingBackup(manifest);say(`已交給瀏覽器下載（含 ${backupHoles.length} 個鑽探孔${skippedHoles?`；${skippedHoles} 孔資料無法讀取、未備份`:''}）；請確認下載完成（無法驗證使用者是否取消）`);});
+$('backup').onclick=()=>run(async()=>{say('正在建立本機備份（交易快照；不含未提交資料）…');const rawHoles=await getAllHoles(),snapshot=await db.snapshot(),photoIds=new Set(snapshot.photos.map(p=>p.id));let skippedHoles=0;const backupHoles=rawHoles.flatMap(h=>{try{const hole=validateHole(h);return [{...hole,surfacePhotoIds:hole.surfacePhotoIds.filter(id=>photoIds.has(id)),corePhotoIds:hole.corePhotoIds.filter(id=>photoIds.has(id))}];}catch{skippedHoles++;return [];}});const entries=[],records=[];for(const p of snapshot.photos){const blob=snapshot.assets.find(a=>a.id===p.id)?.original;if(!blob)throw Error('原始影像缺失');const path=`originals/${p.id}.bin`;entries.push([path,blob]);records.push({...backupRecord(p),path,size:blob.size,sha256:await digest(blob)});}for(const g of snapshot.groups)validateGroup(g,new Set(snapshot.photos.map(p=>p.id)));const manifest={schema:1,createdAt:Date.now(),snapshotStartedAt:snapshot.startedAt,snapshotCompletedAt:snapshot.completedAt,completeness:'單一唯讀交易中的已提交資料；不含未儲存表單／待存照片／快照之後提交資料。鑽探孔在另一個資料庫，於照片快照前讀取；土芯照已不在本機的孔記為無土芯照',photos:records,drillingHoles:backupHoles,groups:snapshot.groups.map(backupRecord),workDays:readDays(DEFAULT_PROJECT).days,activeWorkDay:readDays(DEFAULT_PROJECT).active??localDay(),numberCounters:db.numberCounters(),activeProject:currentProject,projectStates:Object.fromEntries(PROJECTS.map(p=>[p.id,{...readDays(p.id),numberCounters:db.numberCounters(p.id)}]))};entries.push(['area-reference.json',new Blob([JSON.stringify({schema:1,calculatedAt:Date.now(),meaning:'暫定區界及本次備份時計算的參考；還原照片後仍依 App 當前區界回算，不自動匯入或信任此區界',dataset:AREA_DATA,photos:snapshot.photos.map(p=>({photoId:p.id,reference:areaReference(p)}))},null,2)],{type:'application/json'})]);entries.push(['manifest.json',new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'})],['notes.txt',new Blob([snapshot.groups.map(g=>`${g.title}\n工作日：${g.workDay??'舊版請參照各照片 workDay'}\n工程描述：${g.engineering}\n${g.notes?'舊版備註（保留）：'+g.notes+'\n':''}${g.legacyTitle?'舊版名稱（保留）：'+g.legacyTitle+'\n':''}順序：${g.photoIds.join(', ')}\n`).join('\n')])],['README.txt',new Blob(['原始影像在 originals/；檔名與 MIME 在 manifest.json。GPS 是裝置位置；方向不是可靠鏡頭朝向。相機讀值以按鈕時間為基準，不是曝光資料。舊版 capturedAt / ageAtShutterMs 亦是按鈕時間／年齡。沒有 EXIF 嵌入或雲端同步。'])]);const archive=await tar(entries),url=URL.createObjectURL(archive),a=document.createElement('a');a.href=url;a.download=`field-notebook-${Date.now()}.tar`;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);recordDrillingBackup(manifest);say(`已交給瀏覽器下載（含 ${backupHoles.length} 個鑽探孔${skippedHoles?`；${skippedHoles} 孔資料無法讀取、未備份`:''}）；請確認下載完成（無法驗證使用者是否取消）`);});
 $('restore').onchange=()=>run(async()=>{const file=$('restore').files[0];if(!file)return;say('驗證備份中…');const entries=await untar(file),m=JSON.parse(await entries.get('manifest.json')?.text()),local=await db.snapshot();if(m.schema!==1||!Array.isArray(m.photos)||!Array.isArray(m.groups))throw Error('不支援的備份');Object.assign(m,restoreProjectRecords(m));if(m.projectStates!==undefined){if(!m.projectStates||typeof m.projectStates!=='object'||Array.isArray(m.projectStates))throw Error('專案狀態格式無效');for(const [id,s] of Object.entries(m.projectStates)){if(!PROJECTS.some(p=>p.id===id)||!s||!Array.isArray(s.days)||s.days.some(d=>!validDay(d))||(s.active!==null&&!validDay(s.active))||!s.numberCounters||typeof s.numberCounters!=='object'||Array.isArray(s.numberCounters)||Object.entries(s.numberCounters).some(([d,n])=>!validDay(d)||!Number.isSafeInteger(n)||n<1))throw Error('專案工作日／計數格式無效');}}if(m.workDays!==undefined&&(!Array.isArray(m.workDays)||m.workDays.some(d=>!validDay(d))))throw Error('工作日格式無效');if(m.activeWorkDay!==undefined&&!validDay(m.activeWorkDay))throw Error('目前工作日格式無效');if(m.numberCounters!==undefined&&(typeof m.numberCounters!=='object'||m.numberCounters===null||Array.isArray(m.numberCounters)||Object.entries(m.numberCounters).some(([d,n])=>!validDay(d)||!Number.isSafeInteger(n)||n<1)))throw Error('編號計數格式無效');const incomingNumbers=new Set();const ids=new Set(),gids=new Set(),staged=[];for(const p of m.photos){if(p.workDay!==undefined&&!validDay(p.workDay)||p.photoNumber!==undefined&&(!Number.isSafeInteger(p.photoNumber)||p.photoNumber<1)||p.displayRotation!==undefined&&![0,90,180,270].includes(p.displayRotation))throw Error('照片工作日／編號／旋轉格式無效');if(p.crop!==undefined&&!validCrop(p.crop))throw Error('照片裁切資料格式無效');if(p.workDay&&p.photoNumber){const numberKey=numberIdentity(p);if(incomingNumbers.has(numberKey)||local.photos.some(x=>numberIdentity(x)===numberKey))throw Error('工作日照片編號重複或與本機衝突');incomingNumbers.add(numberKey);}if(typeof p.id!=='string'||!/^[-a-zA-Z0-9]+$/.test(p.id)||ids.has(p.id)||local.photos.some(x=>x.id===p.id)||p.path!==`originals/${p.id}.bin`||typeof p.originalName!=='string'||!['camera','gallery'].includes(p.source)||typeof p.mime!=='string'||!p.mime.startsWith('image/'))throw Error('照片格式／ID 重複或與本機衝突');ids.add(p.id);const b=entries.get(p.path);if(!b||b.size!==p.size||await digest(b)!==p.sha256)throw Error('影像大小或雜湊不符');const {path,size,sha256,...photo}=p;staged.push({photo,blob:new Blob([b],{type:p.mime})});}for(const g of m.groups){if(typeof g.id!=='string'||typeof g.title!=='string'||typeof g.notes!=='string'||typeof g.engineering!=='string'||gids.has(g.id)||local.groups.some(x=>x.id===g.id))throw Error('紀錄集格式／ID 衝突');gids.add(g.id);validateGroup(g,ids);}const holes=restoreHoles(m.drillingHoles,{localIds:new Set(m.drillingHoles===undefined?[]:(await getAllHoles()).map(h=>h?.id)),photoIds:new Set([...ids,...local.photos.map(p=>p.id)]),projectIds:new Set(PROJECTS.map(p=>p.id))});if(!confirm(`已驗證 ${staged.length} 張照片、${m.groups.length} 組${holes.length?`、${holes.length} 個鑽探孔`:''}，匯入本機？`))return;await db.transaction(['photos','assets','groups'],tx=>{for(const x of staged){tx.objectStore('photos').add(x.photo);tx.objectStore('assets').add({id:x.photo.id,original:x.blob});}for(const g of m.groups)tx.objectStore('groups').add(g);});let holeError=null;if(holes.length)await addHoles(holes).catch(error=>{holeError=error;});db.mergeCounters(m.numberCounters);const states=m.projectStates??{[DEFAULT_PROJECT]:{days:m.workDays??[],active:m.activeWorkDay??null,numberCounters:m.numberCounters??{}}};for(const [id,s] of Object.entries(states)){db.mergeCounters(s.numberCounters,id);const old=readDays(id);safeGetLocalStorage()?.setItem(daysKey(id),JSON.stringify({days:[...new Set([...old.days,...s.days])].sort(),active:s.active??old.active}));}dayState=readDays();activeDay=dayState.active;monDisplayedDay=null;drillingProject=null;await load();$('restore').value='';if(holeError)throw Error('照片與紀錄集已還原，但鑽探孔未寫入：'+holeError.message);say('備份已完整還原（原圖與顯示旋轉分開保存）');});
 const SHANHUA_ID='shanhua-1350pscp',SHANHUA_REMEMBER_KEY=projectKey('field-shanhua-remembered',SHANHUA_ID);
 const shanhuaRememberFields=SHANHUA_CARRY_FIELDS;
@@ -1111,6 +1111,8 @@ function advancedExport(id){const other=document.createElement('details');other.
 // 逐孔鑽探紀錄: holes live in drilling-store (own IndexedDB); the core photo is a normal project photo.
 const DRILLING_SITE_KEY='field-drilling-site-name',DRILLING_OPEN_KEY='field-drilling-open-hole',DRILLING_FOLDER_KEY='field-drilling-drive-folder-target';
 const drillingDraftKey=id=>'field-drilling-layer-draft-v1-'+id;
+// The two photo series of a hole. Only a core photo (the finished core) marks the hole done.
+const HOLE_PHOTOS=Object.freeze({surface:{key:'surfacePhotoIds',label:'地表照',images:'drillingSurface',marksDone:false},core:{key:'corePhotoIds',label:'土芯照',images:'drillingCore',marksDone:true}});
 const emptyLayerForm=()=>({index:null,to:'',color:null,soil:'',note:'',otherSoil:false});
 let drillingProject=null,drillingHoles=[],drillingOpenId=null,drillingForm=emptyLayerForm(),drillingWorking=false,drillingGeneration=0,drillingSaving=Promise.resolve(),drillingSaveError=null,drillingPendingSaves=0,drillingExportChoice=new Map(),drillingListKey='',munsellPage='10YR',drillingPhraseCategory=null,drillingNoteCaret=null,drillingSuggestMode='next';
 const drillingHole=()=>drillingHoles.find(h=>h.id===drillingOpenId)||null;
@@ -1134,16 +1136,16 @@ function buildDrillingUI(){
  const editor=card('01','逐層紀錄','drillingEditor');editor.hidden=true;
  const head=el('div','','','drilling-editor-head');head.append(button('drillingBack','← 孔列表',closeDrillingHole),el('p','drillingHoleSummary'));editor.append(head);
  const form=el('form','drillingForm');form.noValidate=true;form.onsubmit=e=>e.preventDefault();editor.append(form);
- const basics=document.createElement('fieldset');basics.append(text('legend','孔基本資料'));form.append(basics);
+ // Filled once when the hole opens, then folded to one line so each layer starts at the top of the screen.
+ const basicsSet=document.createElement('fieldset'),basicsFold=el('details','drillingBasics','','drilling-basics'),basics=el('div','drillingBasicsFields');
+ basicsFold.append(el('summary','drillingBasicsLine'),basics);basicsSet.append(text('legend','孔基本資料'),basicsFold);form.append(basicsSet);
  const holeNo=field(basics,'drillingHoleNo','孔號'),site=field(basics,'drillingSiteName','遺址名稱'),day=field(basics,'drillingWorkDay','鑽探日期','date');
- function factField(id,label){const wrap=el('div','','','drilling-fact'),row=text('label',label),input=document.createElement('input');row.className='drilling-fact-field';input.type='text';input.id=id;input.maxLength=200;input.autocomplete='off';row.append(input);const chips=el('div',id+'Chips','','drilling-chips drilling-chips-scroll');chips.setAttribute('role','group');chips.setAttribute('aria-label',label+'常用');wrap.append(row,chips);basics.append(wrap);return input;}
- const surface=factField('drillingSurface','地表現況'),endReason=factField('drillingEndReason','終孔原因');
- // Same chain as 備註: typing completes from that field's phrases, a finished phrase offers what usually follows. IME composition waits for compositionend.
- for(const [input,key] of [[surface,'surface'],[endReason,'endReason']]){
-  input.addEventListener('input',e=>{editDrillingHole({[key]:input.value.trim()});if(!e.isComposing)renderHoleFacts();});
-  input.addEventListener('compositionend',()=>renderHoleFacts());
-  for(const type of ['click','keyup','focus'])input.addEventListener(type,e=>{if(!e.isComposing)renderHoleFacts();});
- }
+ function factField(parent,id,label){const wrap=el('div','','','drilling-fact'),row=text('label',label),input=document.createElement('input');row.className='drilling-fact-field';input.type='text';input.id=id;input.maxLength=200;input.autocomplete='off';row.append(input);const chips=el('div',id+'Chips','','drilling-chips drilling-chips-scroll');chips.setAttribute('role','group');chips.setAttribute('aria-label',label+'常用');wrap.append(row,chips);parent.append(wrap);return input;}
+ // Photo blocks: 地表照 in the basics (before drilling), 土芯照 in 收孔 (the finished core, which marks the hole done).
+ function photoBlock(parent,kind){const {label}=HOLE_PHOTOS[kind],input=document.createElement('input');input.type='file';input.accept='image/*';input.setAttribute('capture','environment');input.id=kind+'PhotoInput';input.className='drilling-file-input';input.tabIndex=-1;input.setAttribute('aria-hidden','true');
+  const preview=el('div',kind+'PhotoPreview','','drilling-photo-preview');parent.append(preview,input,button(kind+'PhotoButton','拍'+label,()=>{if(!drillingWorking)input.click();}));
+  input.onchange=()=>runDrilling(async()=>{const file=input.files[0];input.value='';if(file)await saveHolePhoto(kind,file);});}
+ const surface=factField(basics,'drillingSurface','地表現況');photoBlock(basics,'surface');
  holeNo.maxLength=20;holeNo.autocomplete='off';holeNo.setAttribute('autocapitalize','characters');site.maxLength=100;site.autocomplete='off';
  holeNo.addEventListener('input',()=>editDrillingHole({holeNo:holeNo.value.trim()}));
  site.addEventListener('input',()=>{try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_SITE_KEY,currentProject),site.value.trim());}catch{}editDrillingHole({siteName:site.value.trim()});});
@@ -1185,12 +1187,17 @@ function buildDrillingUI(){
  tabs.setAttribute('role','group');tabs.setAttribute('aria-label','備註片語分類');chips.setAttribute('role','group');chips.setAttribute('aria-label','備註片語（點一下加入，左右滑看更多）');
  picker.append(tabs,chips);morePhrases.append(picker);layerForm.append(morePhrases);
  const layerActions=el('div','','','drilling-layer-actions');layerActions.append(button('drillingAddLayer','加入此層',()=>runDrilling(submitLayer)),button('drillingCancelLayer','取消編輯',()=>{drillingForm=emptyLayerForm();drillingSuggestMode='next';saveLayerDraft();renderDrillingEditor();}));layerForm.append(layerActions);
- const core=el('div','drillingCore','','drilling-core'),coreInput=document.createElement('input');coreInput.type='file';coreInput.accept='image/*';coreInput.setAttribute('capture','environment');coreInput.id='drillingCoreInput';coreInput.className='drilling-file-input';coreInput.tabIndex=-1;coreInput.setAttribute('aria-hidden','true');
- const preview=document.createElement('div');preview.id='drillingCorePreview';
- core.append(text('h4','土芯照'),preview,coreInput,button('drillingCorePhoto','拍土芯照',()=>{if(!drillingWorking)coreInput.click();}));
- coreInput.onchange=()=>runDrilling(async()=>{const file=coreInput.files[0];coreInput.value='';if(file)await saveCorePhoto(file);});
+ // 收孔: written when the hole ends, so it sits after the layers.
+ const core=el('div','drillingCore','','drilling-core');core.append(text('h4','收孔'));form.append(core);
+ const endReason=factField(core,'drillingEndReason','終孔原因');photoBlock(core,'core');
+ // Same chain as 備註: typing completes from that field's phrases, a finished phrase offers what usually follows. IME composition waits for compositionend.
+ for(const [input,key] of [[surface,'surface'],[endReason,'endReason']]){
+  input.addEventListener('input',e=>{editDrillingHole({[key]:input.value.trim()});if(!e.isComposing)renderHoleFacts();});
+  input.addEventListener('compositionend',()=>renderHoleFacts());
+  for(const type of ['click','keyup','focus'])input.addEventListener(type,e=>{if(!e.isComposing)renderHoleFacts();});
+ }
  const bottom=el('div','','','drilling-bottom-row');bottom.append(button('drillingNextHole','＋ 開新孔',()=>runDrilling(openNewHole)),button('drillingDeleteHole','刪除此孔',()=>runDrilling(removeDrillingHole),'danger'));
- editor.append(el('p','drillingStatus','','drilling-status'),core,bottom);
+ editor.append(el('p','drillingStatus','','drilling-status'),bottom);
  editor.querySelector('#drillingStatus').setAttribute('role','status');
  const output=card('02','輸出鑽探紀錄','drillingOutput',holesTab);
  output.append(el('p','','預設勾選已完成的孔，依孔號排序；座標、標準高、海拔高度留空，之後由 GNSS 資料合併。鑽探紀錄與土芯照存在本機 App 裡；請用下方「03 備份」定期下載完整備份 .tar。','export-note'),el('ul','drillingExportList'));
@@ -1266,7 +1273,7 @@ function saveLayerDraft(){
 function openDrillingHole(id,{scroll=true}={}){
  drillingOpenId=id;try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_OPEN_KEY,currentProject),id);}catch{}
  const hole=drillingHole();drillingForm=readLayerDraft(id);if(drillingForm.index!==null&&drillingForm.index>=hole.layers.length)drillingForm.index=null;drillingSuggestMode='next';
- renderDrilling();$('drillingStatus').textContent='';if(scroll){tab('monitoring');$('drillingEditor').scrollIntoView({block:'start'});}
+ $('drillingBasics').open=!hole.layers.length;renderDrilling();$('drillingStatus').textContent='';if(scroll){tab('monitoring');$(hole.layers.length?'drillingLayerForm':'drillingEditor').scrollIntoView({block:'start'});}
 }
 function closeDrillingHole(){
  drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';try{safeGetLocalStorage()?.removeItem(projectKey(DRILLING_OPEN_KEY,currentProject));}catch{}
@@ -1291,7 +1298,7 @@ function renderDrillingList(){
 function renderDrillingSummary(){const hole=drillingHole();if(hole)$('drillingHoleSummary').textContent=`孔 ${holeName(hole)} · ${hole.status==='done'?'完成':'鑽探中'} · 目前深度 ${holeDepth(hole)} cm`;}
 function renderDrillingEditor(){
  const hole=drillingHole();if(!hole)return;
- renderDrillingSummary();
+ renderDrillingSummary();renderBasicsLine(hole);
  for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay'],['drillingSurface','surface'],['drillingEndReason','endReason']])if(document.activeElement!==$(id))$(id).value=hole[key];
  renderHoleFacts();
  $('drillingDepth').textContent=hole.layers.length?`共 ${hole.layers.length} 層，目前深度 ${holeDepth(hole)} cm`:'尚無分層。';
@@ -1304,17 +1311,25 @@ function renderDrillingEditor(){
   item.append(head,color,text('p','土質：'+(l.soil||'—')),text('p','備註：'+(l.note||'—')));list.append(item);
  });
  renderLayerForm();
- releaseImages('drillingCore');const preview=$('drillingCorePreview');preview.replaceChildren();
- hole.corePhotoIds.forEach((id,i)=>{
-  const p=photos.find(p=>p.id===id),item=text('figure',''),caption=text('figcaption',''),tools=text('div',''),name=p?photoLabel(p):'這張土芯照';
+ for(const kind of Object.keys(HOLE_PHOTOS))renderHolePhotos(hole,kind);
+}
+function renderBasicsLine(hole){
+ const parts=[holeName(hole),hole.siteName,hole.workDay.replaceAll('-','/'),hole.surface&&'地表：'+hole.surface,hole.surfacePhotoIds.length&&`地表照 ${hole.surfacePhotoIds.length} 張`].filter(Boolean);
+ $('drillingBasicsLine').textContent=parts.join(' · ');
+}
+function renderHolePhotos(hole,kind){
+ const {key,label,images}=HOLE_PHOTOS[kind],ids=hole[key];
+ releaseImages(images);const preview=$(kind+'PhotoPreview');preview.replaceChildren();
+ ids.forEach((id,i)=>{
+  const p=photos.find(p=>p.id===id),item=text('figure',''),caption=text('figcaption',''),tools=text('div',''),name=p?photoLabel(p):'這張'+label;
   item.className='drilling-core-item';tools.className='drilling-core-tools';item.dataset.photoId=id;
-  if(i===0)caption.append(Object.assign(text('span','代表'),{className:'drilling-core-lead'}));
-  caption.append(p?`${photoLabel(p)}（${workDayOf(p)}）`:'不在本機（可能已刪除）');
-  const remove=text('button','刪除');remove.type='button';remove.className='danger';remove.setAttribute('aria-label','刪除土芯照 '+name);remove.onclick=()=>runDrilling(()=>removeCorePhoto(id));
-  if(i>0){const lead=text('button','設為代表');lead.type='button';lead.setAttribute('aria-label',name+' 設為代表照片');lead.onclick=()=>runDrilling(()=>leadCorePhoto(id));tools.append(lead);}
-  tools.append(remove);item.append(p?photoImage(id,'drillingCore'):text('p','土芯照不在本機'),caption,tools);preview.append(item);
+  if(i===0&&ids.length>1)caption.append(Object.assign(text('span','代表'),{className:'drilling-core-lead'}));
+  caption.append(p?`${photoLabel(p)}（${workDayOf(p)}）${p.location?'':' · 無 GPS'}`:'不在本機（可能已刪除）');
+  const remove=text('button','刪除');remove.type='button';remove.className='danger';remove.setAttribute('aria-label',`刪除${label} ${name}`);remove.onclick=()=>runDrilling(()=>removeHolePhoto(kind,id));
+  if(i>0){const lead=text('button','設為代表');lead.type='button';lead.setAttribute('aria-label',name+' 設為代表照片');lead.onclick=()=>runDrilling(()=>leadHolePhoto(kind,id));tools.append(lead);}
+  tools.append(remove);item.append(p?photoImage(id,images):text('p',label+'不在本機'),caption,tools);preview.append(item);
  });
- $('drillingCorePhoto').textContent=hole.corePhotoIds.length?'再拍一張':'拍土芯照';
+ $(kind+'PhotoButton').textContent=ids.length?'再拍一張'+label:'拍'+label;
 }
 function colorSwatch(color){const s=text('span','');s.className='drilling-swatch';const chip=munsellChip(color.notation);if(chip)s.style.background=chip.rgb;else s.dataset.unknown='true';s.setAttribute('aria-hidden','true');return s;}
 function chipButton(label,pressed,onclick){const b=text('button',label);b.type='button';b.className='drilling-chip';b.setAttribute('aria-pressed',String(pressed));b.onclick=onclick;return b;}
@@ -1466,8 +1481,10 @@ async function submitLayer(){
  const blank=firstSlot(f.note);if(blank){const box=$('drillingLayerNote');box.focus();box.setSelectionRange(...blank);throw Error(`備註還有「${SLOT}」沒填，請輸入數字或刪掉`);}
  const layers=putLayer(hole.layers,index,{to:parseDepth(f.to),color:f.color,soil:f.soil.trim(),note:f.note.trim()});
  await saveDrillingHole({...hole,layers});
+ if(hole.layers.length===0)$('drillingBasics').open=false;
  const saved=layers[index];drillingForm=emptyLayerForm();drillingSuggestMode='next';saveLayerDraft();renderDrilling();
  drillingSay(`${f.index===null?'已加入':'已更新'} ${saved.from}~${saved.to} cm`);
+ if(f.index===null)$('drillingLayerForm').scrollIntoView({block:'start'});
 }
 async function removeDrillingLayer(index){
  const hole=drillingHole(),l=hole.layers[index];
@@ -1476,32 +1493,36 @@ async function removeDrillingLayer(index){
  if(drillingForm.index===index){drillingForm=emptyLayerForm();drillingSuggestMode='next';}else if(drillingForm.index>index)drillingForm.index--;
  saveLayerDraft();await saveDrillingHole({...hole,layers});renderDrilling();drillingSay(`已刪除 ${l.from}~${l.to} cm`);
 }
-async function saveCorePhoto(file){
- const id=drillingOpenId;drillingSay('正在儲存土芯照…');
- const result=await importPhotoFiles([file]);say('');if(!result.ids.length)throw Error(result.message);
- // The hole is marked done only once the original reads back from IndexedDB; otherwise it stays open with the retake button.
- if(!await storedOriginalReadable(result.ids[0]))throw Error('土芯照沒有完整存入本機，未加入此孔。請再按下方按鈕重拍一次。');
- const hole=drillingHoles.find(h=>h.id===id);if(!hole)throw Error('此孔已不存在，照片仍保存在 App 內，完整備份 .tar 會包含它');
- await saveDrillingHole({...hole,corePhotoIds:[...hole.corePhotoIds,result.ids[0]],status:'done'});renderDrilling();
- const p=photos.find(p=>p.id===result.ids[0]);drillingSay(`土芯照已存為 ${p?photoLabel(p):'照片'}（${activeDay}），已讀回確認；孔 ${holeName(hole)} 共 ${hole.corePhotoIds.length+1} 張，標為完成。照片保存在 App 內，完整備份 .tar 會包含它。`);
+// Both photo series come from the phone's camera app; one GPS fix is taken as the file returns. The core photo's fix is
+// the hole's backup position (CSV), since the surface photo may be from a spot abandoned after hitting stone.
+async function saveHolePhoto(kind,file){
+ const {key,label,marksDone}=HOLE_PHOTOS[kind],id=drillingOpenId;drillingSay(`正在定位並儲存${label}…`);
+ const {reading,problem}=await locateOnce(navigator.geolocation),result=await importPhotoFiles([file],nativeCameraFields(reading));say('');if(!result.ids.length)throw Error(result.message);
+ // Linked to the hole only once the original reads back from IndexedDB; otherwise the button stays for a retake.
+ if(!await storedOriginalReadable(result.ids[0]))throw Error(`${label}沒有完整存入本機，未加入此孔。請再按一次拍照。`);
+ const hole=drillingHoles.find(h=>h.id===id);if(!hole)throw Error(`此孔已不存在，${label}仍保存在 App 內，完整備份 .tar 會包含它`);
+ await saveDrillingHole({...hole,[key]:[...hole[key],result.ids[0]],...marksDone?{status:'done'}:{}});renderDrilling();
+ const p=photos.find(p=>p.id===result.ids[0]),gps=reading?`GPS 精度約 ${Math.round(reading.accuracyM)} 公尺`:`沒有 GPS（${problem}）`;
+ drillingSay(`${label}已存為 ${p?photoLabel(p):'照片'}，${gps}。`+(marksDone?`孔 ${holeName(hole)} 標為完成；收拾好可按「＋ 開新孔」。`:''));
+ if(marksDone)$('drillingNextHole').scrollIntoView({block:'center',behavior:'smooth'});
 }
-async function leadCorePhoto(photoId){
- const hole=drillingHole();if(!hole?.corePhotoIds.includes(photoId))return;
- await saveDrillingHole({...hole,corePhotoIds:[photoId,...hole.corePhotoIds.filter(id=>id!==photoId)]});renderDrilling();
- drillingSay('已設為代表照片：Word／Google 文件與孔列表會用這張');
+async function leadHolePhoto(kind,photoId){
+ const {key}=HOLE_PHOTOS[kind],hole=drillingHole();if(!hole?.[key].includes(photoId))return;
+ await saveDrillingHole({...hole,[key]:[photoId,...hole[key].filter(id=>id!==photoId)]});renderDrilling();
+ drillingSay(kind==='core'?'已設為代表照片：Word／Google 文件與孔列表會用這張':'已設為代表地表照');
 }
 // Deleting removes the photo from the App too; a photo left behind would still be uploaded and backed up.
-async function removeCorePhoto(photoId){
- const hole=drillingHole();if(!hole?.corePhotoIds.includes(photoId))return;
- const p=photos.find(p=>p.id===photoId),name=p?photoLabel(p):'這張土芯照';
- if(!confirm(`刪除土芯照 ${name}？會從孔 ${holeName(hole)} 移除，並從 App 永久刪除原圖（之後不會上傳或備份）。無法復原。`))return;
- const ids=hole.corePhotoIds.filter(id=>id!==photoId);
- await saveDrillingHole({...hole,corePhotoIds:ids,status:ids.length?'done':'drilling'});
+async function removeHolePhoto(kind,photoId){
+ const {key,label,marksDone}=HOLE_PHOTOS[kind],hole=drillingHole();if(!hole?.[key].includes(photoId))return;
+ const p=photos.find(p=>p.id===photoId),name=p?photoLabel(p):'這張'+label;
+ if(!confirm(`刪除${label} ${name}？會從孔 ${holeName(hole)} 移除，並從 App 永久刪除原圖（之後不會上傳或備份）。無法復原。`))return;
+ const ids=hole[key].filter(id=>id!==photoId);
+ await saveDrillingHole({...hole,[key]:ids,...marksDone?{status:ids.length?'done':'drilling'}:{}});
  if(p){
   try{await db.deletePhotos([photoId]);}catch(error){renderDrilling();throw Error(`已從此孔移除，但照片未刪除：${error.message}`);}
   rotations.delete(photoId);for(const k of previewCache.keys())if(k.startsWith(photoId+':'))previewCache.delete(k);await load();
  }
- renderDrilling();drillingSay(`已刪除土芯照 ${name}`+(ids.length?'':`；孔 ${holeName(hole)} 沒有土芯照了，改回鑽探中`));
+ renderDrilling();drillingSay(`已刪除${label} ${name}`+(marksDone&&!ids.length?`；孔 ${holeName(hole)} 沒有土芯照了，改回鑽探中`:''));
 }
 async function storedOriginalReadable(photoId){
  try{const blob=(await db.all('assets')).find(a=>a.id===photoId)?.original;return blob instanceof Blob&&blob.size>0&&(await blob.slice(0,64).arrayBuffer()).byteLength>0;}catch{return false;}
@@ -1530,13 +1551,13 @@ function askDrillingPersistence(){
 }
 function renderDrillingBackup(){
  if(!$('drillingBackup'))return;
- const mark=readBackupMark(),gap=backupGap(drillingHoles,mark),outstanding=gap.holes+gap.corePhotos>0;
+ const mark=readBackupMark(),gap=backupGap(drillingHoles,mark),outstanding=gap.holes+gap.photos>0;
  $('drillingBackupLast').textContent=mark?`上次完整備份：${new Date(mark.at).toLocaleString('zh-TW',{hour12:false})}`:'尚未備份';
- $('drillingBackupGap').textContent=outstanding?`${mark?'之後':'目前'}有 ${gap.holes} 孔、${gap.corePhotos} 張土芯照尚未備份`:drillingHoles.length?'所有鑽探孔與土芯照都在上次備份裡':'尚無鑽探孔';
+ $('drillingBackupGap').textContent=outstanding?`${mark?'之後':'目前'}有 ${gap.holes} 孔、${gap.photos} 張鑽探照片尚未備份`:drillingHoles.length?'所有鑽探孔與照片都在上次備份裡':'尚無鑽探孔';
  $('drillingBackup').dataset.outstanding=String(outstanding);
  $('drillingPersist').textContent=PERSIST_TEXT[drillingPersist];
- $('drillingBackupNudge').hidden=!gap.corePhotos;
- $('drillingNudgeText').textContent=`土芯照只存在這支手機，記得備份（${gap.corePhotos} 張尚未備份）`;
+ $('drillingBackupNudge').hidden=!gap.photos;
+ $('drillingNudgeText').textContent=`鑽探照片只存在這支手機，記得備份（${gap.photos} 張尚未備份）`;
 }
 async function removeDrillingHole(){
  const hole=drillingHole();if(!hole)return;
@@ -1586,7 +1607,7 @@ async function uploadDrillingDoc(){
 async function downloadDrillingCsv(){
  await drillingSaving;if(!drillingHoles.length)throw Error('尚無鑽探孔');
  const label=id=>{const p=photos.find(p=>p.id===id);return p?formatPhotoFileName(p).replace(/\.\w+$/,''):'（照片不在本機）';};
- downloadBlob(new Blob([holesCsv(drillingHoles,label)],{type:'text/csv;charset=utf-8'}),`鑽探孔資料_${projectInfo(currentProject).shortName}_${rocDayName(activeDay)}.csv`);
+ downloadBlob(new Blob([holesCsv(drillingHoles,label,id=>photos.find(p=>p.id===id)?.location??null)],{type:'text/csv;charset=utf-8'}),`鑽探孔資料_${projectInfo(currentProject).shortName}_${rocDayName(activeDay)}.csv`);
  $('drillingExportStatus').textContent=`已交給瀏覽器下載 CSV（${drillingHoles.length} 孔）。`;
 }
 window.addEventListener('beforeunload',e=>{if(drillingPendingSaves||drillingWorking){e.preventDefault();e.returnValue='';}});
@@ -2414,7 +2435,7 @@ async function createStandaloneCopy(day,folderId,statusEl){
 }
 // How 上傳當日原始照片 names files, per project kind; a kind without a rule, or a photo the rule leaves out, keeps the normal name.
 const PHOTO_FILE_STEMS={
- drilling:async()=>{await drillingSaving;return corePhotoFileStems((await getHoles(currentProject)).flatMap(h=>{try{return [validateHole(h)];}catch{return [];}}));}
+ drilling:async()=>{await drillingSaving;return holePhotoFileStems((await getHoles(currentProject)).flatMap(h=>{try{return [validateHole(h)];}catch{return [];}}));}
 };
 async function photoFileNamer(){
  const stems=await PHOTO_FILE_STEMS[projectInfo(currentProject).kind]?.()??new Map();

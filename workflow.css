@@ -896,10 +896,10 @@ body.keyboard-open header nav { display: none; }
 /* 鑽探：沒有紀錄集；逐孔紀錄要戴手套也點得到（主要按鈕至少 52px，選項 chip 至少 40px） */
 body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-compose-hint) { display: none !important; }
 #drillingNewHole, #drillingAddLayer, #drillingDownload { width: 100%; min-height: 56px; font-size: 18px; background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
-#drillingCorePhoto { width: 100%; min-height: 56px; font-size: 18px; background: var(--clay); border-color: var(--clay); color: #fff; font-weight: 700; }
+#corePhotoButton { width: 100%; min-height: 56px; font-size: 18px; background: var(--clay); border-color: var(--clay); color: #fff; font-weight: 700; }
 @media (hover: hover) {
   #drillingNewHole:hover:enabled, #drillingNextHole:hover:enabled, #drillingAddLayer:hover:enabled, #drillingDownload:hover:enabled { background: var(--brand-press); border-color: var(--brand-press); }
-  #drillingCorePhoto:hover:enabled { background: var(--clay-press); border-color: var(--clay-press); }
+  #corePhotoButton:hover:enabled { background: var(--clay-press); border-color: var(--clay-press); }
 }
 #drillingHoleList { display: grid; gap: 10px; margin-top: 14px; }
 .drilling-hole { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; min-height: 92px; padding: 8px 12px 8px 8px !important; text-align: left; }
@@ -975,8 +975,14 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 #drillingCancelLayer { min-height: 52px; }
 .drilling-core { margin: 18px 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); }
 .drilling-core h4 { margin: 0 0 10px; font-size: 17px; }
-#drillingCorePreview { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
-#drillingCorePreview:not(:empty) { margin-bottom: 12px; }
+.drilling-photo-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.drilling-photo-preview:not(:empty) { margin-bottom: 12px; }
+#surfacePhotoButton { width: 100%; min-height: 48px; margin: 0 0 6px; font-size: 16px; font-weight: 700; color: var(--clay); border-color: var(--clay); }
+.drilling-basics > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--ink-2); cursor: pointer; overflow-wrap: anywhere; list-style: none; }
+.drilling-basics > summary::-webkit-details-marker { display: none; }
+.drilling-basics > summary::after { content: '編輯'; flex-shrink: 0; margin-left: auto; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--brand); }
+.drilling-basics[open] > summary::after { content: '收合'; }
+.drilling-basics[open] > summary { margin-bottom: 10px; }
 .drilling-core-item { margin: 0; min-width: 0; }
 .drilling-core-item img { display: block; width: 100%; height: 160px; object-fit: contain; border-radius: var(--radius-s); background: var(--paper-2); }
 .drilling-core-item figcaption { margin: 4px 0 6px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }

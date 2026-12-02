@@ -55,12 +55,14 @@ function checkLayer(l){
 }
 // corePhotoIds is ordered; the first is the representative (Word, Google 文件, list thumbnail).
 // Records saved before multi-photo support carry corePhotoId (string|null) instead: read as a list of zero or one.
-const MAX_CORE_PHOTOS=50;
-function checkCorePhotos(raw){
- const ids=raw.corePhotoIds===undefined?(raw.corePhotoId===null?[]:[raw.corePhotoId]):raw.corePhotoIds;
- if(!Array.isArray(ids)||ids.length>MAX_CORE_PHOTOS||ids.some(id=>typeof id!=='string'||!id||id.length>100)||new Set(ids).size!==ids.length)fail('土芯照格式無效');
+// surfacePhotoIds (地表照, taken before drilling) works the same way; records older than it read as [].
+const MAX_HOLE_PHOTOS=50;
+function checkPhotoIds(ids,label){
+ if(!Array.isArray(ids)||ids.length>MAX_HOLE_PHOTOS||ids.some(id=>typeof id!=='string'||!id||id.length>100)||new Set(ids).size!==ids.length)fail(label+'格式無效');
  return [...ids];
 }
+const checkCorePhotos=raw=>checkPhotoIds(raw.corePhotoIds===undefined?(raw.corePhotoId===null?[]:[raw.corePhotoId]):raw.corePhotoIds,'土芯照');
+export const holePhotoIds=hole=>[...hole.surfacePhotoIds,...hole.corePhotoIds];
 // surface (地表現況) and endReason (終孔原因) are hole facts; records older than them read as ''.
 const holeFact=(value,label)=>value===undefined?'':text(value,200,label);
 export function validateHole(raw){
@@ -70,7 +72,7 @@ export function validateHole(raw){
  if(!Array.isArray(raw.layers))fail('分層格式無效');
  if(!HOLE_STATUSES.includes(raw.status))fail('孔狀態格式無效');
  for(const key of ['createdAt','updatedAt'])if(!Number.isFinite(raw[key]))fail('時間格式無效');
- return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
+ return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,surfacePhotoIds:checkPhotoIds(raw.surfacePhotoIds??[],'地表照'),corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
 }
 // Holes from a TAR backup: every one valid and new, or the restore writes nothing. A backup without the field (older than Release 58) restores no holes.
 export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
@@ -81,11 +83,11 @@ export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
   const hole=validateHole(raw);
   if(!projectIds.has(hole.projectId))fail('鑽探孔的專案不在本 App');
   if(seen.has(hole.id)||localIds.has(hole.id))fail('鑽探孔 ID 重複或與本機衝突');
-  if(hole.corePhotoIds.some(id=>!photoIds.has(id)))fail('鑽探孔的土芯照不在備份或本機');
+  if(holePhotoIds(hole).some(id=>!photoIds.has(id)))fail('鑽探孔的土芯照或地表照不在備份或本機');
   seen.add(hole.id);return hole;
  });
 }
-export const newHole=({id,projectId,holeNo,workDay,siteName,now})=>validateHole({id,projectId,holeNo,workDay,siteName,surface:'',endReason:'',layers:[],status:'drilling',corePhotoIds:[],createdAt:now,updatedAt:now});
+export const newHole=({id,projectId,holeNo,workDay,siteName,now})=>validateHole({id,projectId,holeNo,workDay,siteName,surface:'',endReason:'',layers:[],status:'drilling',surfacePhotoIds:[],corePhotoIds:[],createdAt:now,updatedAt:now});
 
 export const compareHoles=(a,b)=>a.holeNo.localeCompare(b.holeNo,'en',{numeric:true})||a.createdAt-b.createdAt;
 export const sortHoles=holes=>[...holes].sort(compareHoles);
@@ -138,16 +140,25 @@ export function outputNotes(hole){
 }
 
 const csvCell=value=>/[",\r\n]/.test(value)?`"${value.replaceAll('"','""')}"`:value;
-export function holesCsv(holes,photoLabel=()=>''){
- const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號','地表現況','終孔原因'],...sortHoles(holes).map(h=>[h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoIds.map(photoLabel).join('、'),h.surface,h.endReason])];
+// A backup position for the hole until the GNSS data is merged: the phone fix of a core photo (taken where the hole
+// was actually drilled) wins over a surface photo, which may be from a spot abandoned after hitting stone.
+export function holePosition(hole,photoLocation){
+ for(const [ids,from] of [[hole.corePhotoIds,'土芯照'],[hole.surfacePhotoIds,'地表照']])for(const id of ids){const at=photoLocation(id);if(at)return {...at,from};}
+ return null;
+}
+export function holesCsv(holes,photoLabel=()=>'',photoLocation=()=>null){
+ const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號','地表照編號','地表現況','終孔原因','手機GPS緯度','手機GPS經度','GPS精度m','GPS來源'],...sortHoles(holes).map(h=>{
+  const at=holePosition(h,photoLocation);
+  return [h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoIds.map(photoLabel).join('、'),h.surfacePhotoIds.map(photoLabel).join('、'),h.surface,h.endReason,...at?[at.latitude.toFixed(7),at.longitude.toFixed(7),String(Math.round(at.accuracyM)),at.from]:['','','','']];
+ })];
  return '﻿'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
 
-// What one full .tar holds for a project's holes: each hole's updatedAt and the core photos it carried.
+// What one full .tar holds for a project's holes: each hole's updatedAt and the photos it carried (core and surface; the key keeps its old name so earlier marks still read).
 // Comparing against what the archive contained (not a clock) means a save still queued during the backup counts as not backed up.
 export function backupMark(manifest,projectId){
  const holes=manifest.drillingHoles.filter(h=>h.projectId===projectId);
- return {at:manifest.createdAt,holes:Object.fromEntries(holes.map(h=>[h.id,h.updatedAt])),corePhotoIds:holes.flatMap(h=>h.corePhotoIds)};
+ return {at:manifest.createdAt,holes:Object.fromEntries(holes.map(h=>[h.id,h.updatedAt])),corePhotoIds:holes.flatMap(holePhotoIds)};
 }
 export function parseBackupMark(json){
  try{
@@ -155,19 +166,20 @@ export function parseBackupMark(json){
   return m&&Number.isFinite(m.at)&&m.holes&&typeof m.holes==='object'&&!Array.isArray(m.holes)&&Array.isArray(m.corePhotoIds)&&m.corePhotoIds.every(id=>typeof id==='string')?m:null;
  }catch{return null;}
 }
-// mark null = never backed up: every hole and core photo is outstanding.
+// mark null = never backed up: every hole and photo is outstanding.
 export function backupGap(holes,mark){
  const saved=mark?.holes??{},photos=new Set(mark?.corePhotoIds??[]);
- return {holes:holes.filter(h=>saved[h.id]!==h.updatedAt).length,corePhotos:holes.flatMap(h=>h.corePhotoIds).filter(id=>!photos.has(id)).length};
+ return {holes:holes.filter(h=>saved[h.id]!==h.updatedAt).length,photos:holes.flatMap(holePhotoIds).filter(id=>!photos.has(id)).length};
 }
 export const lastWorkedHole=holes=>holes.reduce((last,h)=>!last||h.updatedAt>last.updatedAt?h:last,null);
 
-// Drive file names for core photos: one photo → 'A01', several → 'A01-1', 'A01-2' in hole order.
+// Drive file names: core photos one → 'A01', several → 'A01-1', 'A01-2' in hole order; surface photos 'A01-地表', 'A01-地表-2'.
 // A hole whose number is blank, or whose name would collide (ignoring case, as Windows and macOS do), keeps the normal name: absent from the map.
 const FILE_NAME_UNSAFE=/[\\/:*?"<>|\u0000-\u001f\u007f]/g;
 export const fileNameSafe=value=>value.replace(FILE_NAME_UNSAFE,'_').trim().replace(/^\.+|\.+$/g,'');
-export function corePhotoFileStems(holes){
- const named=holes.flatMap(h=>{const stem=fileNameSafe(h.holeNo);return stem?h.corePhotoIds.map((id,i)=>[id,h.corePhotoIds.length===1?stem:`${stem}-${i+1}`]):[];});
+export function holePhotoFileStems(holes){
+ const series=(ids,stem)=>ids.map((id,i)=>[id,ids.length===1?stem:`${stem}-${i+1}`]);
+ const named=holes.flatMap(h=>{const stem=fileNameSafe(h.holeNo);return stem?[...series(h.corePhotoIds,stem),...series(h.surfacePhotoIds,stem+'-地表')]:[];});
  const count=(values,value)=>values.filter(v=>v===value).length,stems=named.map(([,stem])=>stem.toLowerCase()),ids=named.map(([id])=>id);
  return new Map(named.filter(([id,stem])=>count(stems,stem.toLowerCase())===1&&count(ids,id)===1));
 }
