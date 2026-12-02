@@ -7,10 +7,10 @@ import {shanhuaDocx} from './shanhua-docx.js';
 import {getShanhuaFile,saveShanhuaFile,removeShanhuaFile} from './shanhua-store.js';
 import {PROJECTS,PROJECT_KINDS,projectsOfKind,usesGroups,projectTabs,ALL_TABS,DEFAULT_PROJECT,projectOf,projectInfo,projectKey,daysKey,monitoringDraftKey,backupRecord,restoreProjectRecords,numberIdentity} from './projects.js';
 import {getHoles,getAllHoles,addHoles,putHole,deleteHole} from './drilling-store.js';
-import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,previousHole,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,corePhotoFileStems} from './drilling-form.js';
+import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,recentSoils,previousHole,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,corePhotoFileStems} from './drilling-form.js';
 import {drillingDocx} from './drilling-docx.js';
-import {SLOT,SEED_CATEGORIES,SURFACE_SEEDS,END_REASON_SEEDS,fillDepth,followDepth,firstSlot,appendPhrase,insertPhrase} from './drilling-phrases.js';
-import {suggestNotes,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
+import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
+import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
@@ -1138,7 +1138,12 @@ function buildDrillingUI(){
  const holeNo=field(basics,'drillingHoleNo','孔號'),site=field(basics,'drillingSiteName','遺址名稱'),day=field(basics,'drillingWorkDay','鑽探日期','date');
  function factField(id,label){const wrap=el('div','','','drilling-fact'),row=text('label',label),input=document.createElement('input');row.className='drilling-fact-field';input.type='text';input.id=id;input.maxLength=200;input.autocomplete='off';row.append(input);const chips=el('div',id+'Chips','','drilling-chips drilling-chips-scroll');chips.setAttribute('role','group');chips.setAttribute('aria-label',label+'常用');wrap.append(row,chips);basics.append(wrap);return input;}
  const surface=factField('drillingSurface','地表現況'),endReason=factField('drillingEndReason','終孔原因');
- surface.addEventListener('input',()=>editHoleFact({surface:surface.value.trim()}));endReason.addEventListener('input',()=>editHoleFact({endReason:endReason.value.trim()}));
+ // Same chain as 備註: typing completes from that field's phrases, a finished phrase offers what usually follows. IME composition waits for compositionend.
+ for(const [input,key] of [[surface,'surface'],[endReason,'endReason']]){
+  input.addEventListener('input',e=>{editDrillingHole({[key]:input.value.trim()});if(!e.isComposing)renderHoleFacts();});
+  input.addEventListener('compositionend',()=>renderHoleFacts());
+  for(const type of ['click','keyup','focus'])input.addEventListener(type,e=>{if(!e.isComposing)renderHoleFacts();});
+ }
  holeNo.maxLength=20;holeNo.autocomplete='off';holeNo.setAttribute('autocapitalize','characters');site.maxLength=100;site.autocomplete='off';
  holeNo.addEventListener('input',()=>editDrillingHole({holeNo:holeNo.value.trim()}));
  site.addEventListener('input',()=>{try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_SITE_KEY,currentProject),site.value.trim());}catch{}editDrillingHole({siteName:site.value.trim()});});
@@ -1288,7 +1293,7 @@ function renderDrillingEditor(){
  const hole=drillingHole();if(!hole)return;
  renderDrillingSummary();
  for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay'],['drillingSurface','surface'],['drillingEndReason','endReason']])if(document.activeElement!==$(id))$(id).value=hole[key];
- renderHoleFacts(hole);
+ renderHoleFacts();
  $('drillingDepth').textContent=hole.layers.length?`共 ${hole.layers.length} 層，目前深度 ${holeDepth(hole)} cm`:'尚無分層。';
  const list=$('drillingLayers');list.replaceChildren();
  hole.layers.forEach((l,i)=>{
@@ -1327,7 +1332,10 @@ function renderLayerForm(){
  $('drillingColorChips').replaceChildren(...colors.map(c=>{const b=chipButton(c.notation,f.color?.notation===c.notation,()=>{f.color=f.color?.notation===c.notation?null:c;update();});b.title=colorText(c);b.setAttribute('aria-label',colorText(c));b.prepend(colorSwatch(c));return b;}),chipButton('色票…',false,openMunsell));
  $('drillingColorChipsTitle').textContent=f.color?'土色：'+colorText(f.color):'土色';
  const soils=choices(drillingHoles,'soil');f.otherSoil=f.otherSoil||(!!f.soil&&!soils.includes(f.soil));
- $('drillingSoilChips').replaceChildren(...soils.map(s=>chipButton(s,!f.otherSoil&&f.soil===s,()=>{f.otherSoil=false;f.soil=f.soil===s?'':s;update();})),chipButton('其他…',f.otherSoil,()=>{f.otherSoil=!f.otherSoil;f.soil='';update();if(f.otherSoil)$('drillingSoilOther').focus();}));
+ // Three soils, the one used last first; the chosen one stays visible. 「其他…」 opens the rest and a box to type a new one.
+ const shown=recentSoils(drillingHoles,3);if(!f.otherSoil&&f.soil&&!shown.includes(f.soil))shown.push(f.soil);
+ const soilChip=s=>chipButton(s,!f.otherSoil&&f.soil===s,()=>{f.otherSoil=false;f.soil=f.soil===s?'':s;update();});
+ $('drillingSoilChips').replaceChildren(...shown.map(soilChip),chipButton('其他…',f.otherSoil,()=>{f.otherSoil=!f.otherSoil;f.soil='';update();if(f.otherSoil)$('drillingSoilOther').focus();}),...f.otherSoil?soils.filter(s=>!shown.includes(s)).map(soilChip):[]);
  $('drillingSoilOther').hidden=!f.otherSoil;if(document.activeElement!==$('drillingSoilOther'))$('drillingSoilOther').value=f.otherSoil?f.soil:'';
  const own={name:'本案常用',phrases:choices(drillingHoles,'note').slice(0,20)},categories=[own,...SEED_CATEGORIES];
  const category=categories.find(c=>c.name===drillingPhraseCategory)||(own.phrases.length?own:SEED_CATEGORIES[0]);
@@ -1434,16 +1442,24 @@ function addNotePhrase(phrase){
  drillingForm.note=r.note;box.value=r.note;drillingNoteCaret=r.caret>=r.note.length?null:r.caret;saveLayerDraft();
  if(r.select){box.focus({preventScroll:true});box.setSelectionRange(...r.select);}
 }
-function renderHoleFacts(hole){
- const depth=holeDepth(hole);
- $('drillingSurfaceChips').replaceChildren(...SURFACE_SEEDS.map(s=>chipButton(s,hole.surface.includes(s),()=>{const h=drillingHole();if(!h.surface.includes(s))setHoleFact('drillingSurface','surface',appendPhrase(h.surface,s));})));
- $('drillingEndReasonChips').replaceChildren(...END_REASON_SEEDS.map(t=>{const v=fillDepth(t,depth);return chipButton(v,hole.endReason===v,()=>setHoleFact('drillingEndReason','endReason',v));}));
+const HOLE_FACTS=Object.freeze([['drillingSurface','surface'],['drillingEndReason','endReason']]);
+const factCaret=input=>document.activeElement===input&&input.selectionStart<input.value.length?input.selectionStart:null;
+// Other holes only: this hole's own text is saved on every keystroke, and would read as a finished phrase while still being typed.
+function renderHoleFacts(){
+ const hole=drillingHole();if(!hole)return;
+ const holes=drillingHoles.filter(h=>h.id!==hole.id),depth=holeDepth(hole);
+ for(const [id,key] of HOLE_FACTS){
+  const input=$(id),caret=factCaret(input);
+  const items=suggestFact(key,{text:input.value,caret,holes,depth});
+  const bar=$(id+'Chips');bar.replaceChildren(...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptFactSuggestion(id,key,phrase))));bar.scrollLeft=0;
+ }
 }
-function editHoleFact(patch){editDrillingHole(patch);const hole=drillingHole();if(hole)renderHoleFacts(hole);}
-// A depth-less hole leaves 「__」 in the end reason: select it so the user types the depth.
-function setHoleFact(id,key,value){
- const input=$(id);input.value=value;editHoleFact({[key]:value});
- const slot=firstSlot(value);if(slot){input.focus();input.setSelectionRange(...slot);}
+// A phrase with a blank (「__公分…」 before the first layer) selects it so the user types the depth.
+function acceptFactSuggestion(id,key,phrase){
+ const input=$(id),r=acceptSuggestion(input.value,factCaret(input),phrase);
+ input.value=r.note;editDrillingHole({[key]:r.note.trim()});
+ if(document.activeElement!==input)input.focus({preventScroll:true});
+ input.setSelectionRange(...(r.select??[r.caret,r.caret]));renderHoleFacts();
 }
 async function submitLayer(){
  const hole=drillingHole(),f=drillingForm,index=f.index??hole.layers.length;

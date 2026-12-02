@@ -115,6 +115,13 @@ export function choices(holes,field){
  const spec=USAGE[field],ranked=rankUsage(holes,field),keys=new Set(ranked.map(spec.key));
  return [...ranked,...spec.seeds.filter(s=>!keys.has(spec.key(s)))];
 }
+// The soil typed or tapped last comes first, then earlier ones, then the defaults: a soil entered with 「其他…」 leads the next layer.
+export function recentSoils(holes,limit){
+ const last=new Map();let order=0;
+ for(const hole of [...holes].sort((a,b)=>a.updatedAt-b.updatedAt))for(const layer of hole.layers){const s=layer.soil.trim();if(s)last.set(s,++order);}
+ const used=[...last].sort((a,b)=>b[1]-a[1]).map(([s])=>s);
+ return [...used,...DEFAULT_SOILS.filter(s=>!last.has(s))].slice(0,limit);
+}
 
 // The previous hole in hole-number order: the source for 「複製上一孔同層」.
 export function previousHole(holes,hole){

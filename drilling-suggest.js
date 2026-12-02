@@ -1,7 +1,8 @@
 // Live note phrase suggestions for drilling layers. Pure: no DOM, no storage.
-import {TONE_PREFIXES,SEED_CATEGORIES,SEED_FOLLOWS,noteClauses,normalizeClause,firstSlot,appendPhrase} from './drilling-phrases.js';
+import {SLOT,TONE_PREFIXES,SEED_CATEGORIES,SEED_FOLLOWS,SURFACE_SEEDS,END_REASON_SEEDS,fillDepth,noteClauses,normalizeClause,firstSlot,appendPhrase} from './drilling-phrases.js';
 import {choices} from './drilling-form.js';
 import {DRILL_DB} from './drilling-db.js';
+import {FACT_DB} from './drilling-fact-db.js';
 
 const FRAGMENT_BREAK=/[，,。；;、！!？?\n／]+|\s\/\s/g;
 const CLAUSE_BREAK=/[，,。；;！!？?\n／]+|\s\/\s/;
@@ -68,6 +69,49 @@ const KNOWN=new Set([
  ...Object.values(SEED_FOLLOWS).flat()
 ]);
 
+// What the suggestion engine knows about one text field (備註, 地表現況, 終孔原因).
+// texts(hole): that field's saved texts in one hole. phrases: lists to complete from, in priority order.
+// follows(prev,bare): what usually comes after a clause, outside this project. known(text): a whole phrase it recognizes.
+// backfill(prev,bare): further next-clause ideas. openers: offered on an empty box after this project's own first clauses.
+// render(text): shows a stored phrase (終孔原因 puts the hole depth into its blank).
+const NOTE_LEXICON=Object.freeze({
+ texts:hole=>(hole.layers??[]).map(l=>l.note??''),
+ phrases:[DB_TEXTS,ALL_SEEDS],
+ follows:(prev,bare)=>{
+  const dbHit=findDbEntry(prev),dbKey=dbHit&&dbHit.t!==prev&&dbHit.t!==bare?dbHit.t:null;
+  return [...(DB_FOLLOWS[prev]??[]),...(bare!==prev?(DB_FOLLOWS[bare]??[]):[]),...(dbKey?(DB_FOLLOWS[dbKey]??[]):[]),...(SEED_FOLLOWS[prev]??[]),...(bare!==prev?(SEED_FOLLOWS[bare]??[]):[])];
+ },
+ known:text=>KNOWN.has(text)||Boolean(findDbEntry(text)),
+ backfill:(prev,bare)=>nextFacetBackfill(prev,bare),
+ openers:JUDGE_SEEDS,
+ render:text=>text
+});
+const sameOpening=(a,b)=>a.slice(0,2)===b.slice(0,2);
+function factLexicon(field,{seeds,render}){
+ const {clauses,follows}=FACT_DB[field],all=[...clauses,...seeds],known=new Set(all);
+ return {
+  texts:hole=>[hole[field]??''],
+  phrases:[clauses,seeds],
+  // After 「地表為雜林」 the next clause is usually about the surroundings, not another 「地表為…」; after 「__公分以下…」, not another depth.
+  follows:(prev,bare)=>[...(follows[prev]??[]),...(bare!==prev?(follows[bare]??[]):[])].filter(t=>!sameOpening(t,bare)),
+  known:text=>known.has(text),
+  backfill:(prev,bare)=>[...all.filter(t=>!sameOpening(t,bare)),...all.filter(t=>sameOpening(t,bare))],
+  openers:[...seeds,...clauses],
+  render
+ };
+}
+const SURFACE_LEXICON=Object.freeze(factLexicon('surface',{seeds:SURFACE_SEEDS,render:text=>text}));
+const DEPTH_SLOT=new RegExp(SLOT+'(?=\\s*(?:公分|cm))');
+// Known end reasons as templates: the seeds, and corpus phrases whose one blank is a depth (「__公分…」, 「__cm…」).
+// (drilling-phrases.js keeps an older seeds-only followDepth: that file is hash-locked by the 備註 database build.)
+const END_REASON_TEMPLATES=Object.freeze([...new Set([...END_REASON_SEEDS,...FACT_DB.endReason.clauses.filter(t=>t.split(SLOT).length===2&&DEPTH_SLOT.test(t)).map(t=>t.replace(SLOT,'{n}'))])]);
+// An end reason still worded exactly as a known phrase filled with the depth follows the hole depth; one the user edited stays as typed.
+export function followDepth(endReason,oldDepth,newDepth){
+ const template=oldDepth!==newDepth&&END_REASON_TEMPLATES.find(t=>fillDepth(t,oldDepth)===endReason&&t.includes('{n}'));
+ return template?fillDepth(template,newDepth):endReason;
+}
+const endReasonLexicon=depth=>factLexicon('endReason',{seeds:END_REASON_SEEDS.map(t=>fillDepth(t,0)),render:text=>depth>0?text.replace(DEPTH_SLOT,String(depth)):text});
+
 const stripTone=text=>TONE_PREFIXES.reduce((v,p)=>v.startsWith(p)&&v.length>p.length?v.slice(p.length):v,text);
 
 function findDbEntry(text){
@@ -133,12 +177,12 @@ function spanAtCaret(s,caret){
  return null;
 }
 
-function isKnownClause(text,own){
+function isKnownClause(lex,text,own){
  if(!text)return false;
  const norm=normalizeClause(text),bare=stripTone(text),bareNorm=stripTone(norm);
  for(const t of [text,norm,bare,bareNorm]){
   if(!t)continue;
-  if(own.includes(t)||KNOWN.has(t)||findDbEntry(t))return true;
+  if(own.includes(t)||lex.known(t))return true;
  }
  return false;
 }
@@ -153,15 +197,16 @@ export function currentFragment(note,caret=null){
  return {start:rawStart+(raw.length-trimmedStart.length),end,text:trimmedStart.trimEnd()};
 }
 
-export function isTypingFragment({note='',caret=null,holes=[]}={}){
+function typingFragment(lex,{note='',caret=null,holes=[]}={}){
  const s=String(note??''),frag=currentFragment(s,caret);
  if(!frag.text)return false;
- const own=Array.isArray(holes)&&holes.length?choices(holes,'note'):[];
- if(isKnownClause(frag.text,own))return false;
+ const own=ownPhrases(lex,holes);
+ if(isKnownClause(lex,frag.text,own))return false;
  const enclosing=clauseSpans(s).find(sp=>frag.end>=sp.start&&frag.end<=sp.end);
- if(enclosing&&isKnownClause(enclosing.text,own))return false;
+ if(enclosing&&isKnownClause(lex,enclosing.text,own))return false;
  return true;
 }
+export const isTypingFragment=opts=>typingFragment(NOTE_LEXICON,opts);
 
 function lastClauseBefore(before){
  const parts=before.split(CLAUSE_BREAK);
@@ -172,12 +217,22 @@ function lastClauseBefore(before){
  return '';
 }
 
-function projectFollows(holes,prev){
+// This project's clauses of one field, most used first; ties go to the most recently used (as rankUsage).
+function ownPhrases(lex,holes){
+ if(!Array.isArray(holes)||!holes.length)return [];
+ const counts=new Map();let order=0;
+ for(const hole of [...holes].sort((a,b)=>(a.updatedAt??0)-(b.updatedAt??0)))for(const text of lex.texts(hole))for(const c of noteClauses(text)){
+  const entry=counts.get(c)??{text:c,count:0,last:0};entry.count++;entry.last=++order;counts.set(c,entry);
+ }
+ return [...counts.values()].sort((a,b)=>b.count-a.count||b.last-a.last).map(e=>e.text);
+}
+
+function projectFollows(lex,holes,prev){
  if(!prev||!Array.isArray(holes)||!holes.length)return [];
  const counts=new Map();let order=0;
  for(const hole of [...holes].sort((a,b)=>(a.updatedAt??0)-(b.updatedAt??0))){
-  for(const layer of hole.layers??[]){
-   const clauses=noteClauses(layer.note??'');
+  for(const text of lex.texts(hole)){
+   const clauses=noteClauses(text);
    for(let i=0;i<clauses.length-1;i++){
     if(clauses[i]!==prev)continue;
     const next=clauses[i+1];
@@ -190,12 +245,12 @@ function projectFollows(holes,prev){
  return [...counts.values()].sort((a,b)=>b.count-a.count||b.last-a.last).map(e=>e.text);
 }
 
-function projectFirstClauses(holes){
+function projectFirstClauses(lex,holes){
  if(!Array.isArray(holes)||!holes.length)return [];
  const counts=new Map();let order=0;
  for(const hole of [...holes].sort((a,b)=>(a.updatedAt??0)-(b.updatedAt??0))){
-  for(const layer of hole.layers??[]){
-   const first=noteClauses(layer.note??'')[0];
+  for(const text of lex.texts(hole)){
+   const first=noteClauses(text)[0];
    if(!first)continue;
    const entry=counts.get(first)??{text:first,count:0,last:0};
    entry.count++;entry.last=++order;counts.set(first,entry);
@@ -264,20 +319,29 @@ export function suffixContinuations(fragment,lists){
  return out;
 }
 
-export function suggestNotes({note='',caret=null,holes=[],limit=8}={}){
+export const suggestNotes=opts=>suggestPhrases(NOTE_LEXICON,opts);
+// 地表現況 / 終孔原因: the same completions and next-clause chain as 備註, from their own phrase lists. depth fills 終孔原因's 「__」.
+export function suggestFact(field,{text='',caret=null,holes=[],depth=0,limit=8}={}){
+ const lex=field==='surface'?SURFACE_LEXICON:field==='endReason'?endReasonLexicon(depth):null;
+ if(!lex)throw TypeError('unknown fact field: '+field);
+ return suggestPhrases(lex,{note:text,caret,holes,limit});
+}
+
+function suggestPhrases(lex,{note='',caret=null,holes=[],limit=8}={}){
  if(!(limit>0))return [];
  const s=String(note??''),frag=currentFragment(s,caret);
- const own=Array.isArray(holes)&&holes.length?choices(holes,'note'):[];
+ const ownRaw=ownPhrases(lex,holes),own=ownRaw.map(lex.render);
  const enclosing=clauseSpans(s).find(sp=>frag.end>=sp.start&&frag.end<=sp.end);
- const enclosingKnown=Boolean(enclosing&&isKnownClause(enclosing.text,own));
+ const enclosingKnown=Boolean(enclosing&&isKnownClause(lex,enclosing.text,ownRaw));
  // A fragment that already is a whole known phrase (just tapped, or typed in full) asks what comes next.
- const complete=isKnownClause(frag.text,own)||enclosingKnown;
+ const complete=isKnownClause(lex,frag.text,ownRaw)||enclosingKnown;
+ const lists=[own,...lex.phrases.map(list=>list.map(lex.render))];
  if(frag.text&&!complete){
   const prefix=TONE_PREFIXES.find(p=>frag.text.startsWith(p))||'';
   const rest=prefix?frag.text.slice(prefix.length):'';
   const useTone=Boolean(prefix&&rest),needle=useTone?rest:frag.text;
-  const startsOwn=[],startsDb=[],startsSeed=[],hasOwn=[],hasDb=[],hasSeed=[];
-  const matchInto=(list,starts,has)=>{
+  const starts=lists.map(()=>[]),has=lists.map(()=>[]);
+  lists.forEach((list,i)=>{
    for(const phrase of list){
     let out=phrase,target=phrase;
     if(useTone){
@@ -287,21 +351,18 @@ export function suggestNotes({note='',caret=null,holes=[],limit=8}={}){
      else {out=prefix+phrase;target=phrase;}
     }
     if(out===frag.text)continue;
-    if(target.startsWith(needle))starts.push(out);
-    else if(target.includes(needle))has.push(out);
+    if(target.startsWith(needle))starts[i].push(out);
+    else if(target.includes(needle))has[i].push(out);
    }
-  };
-  matchInto(own,startsOwn,hasOwn);
-  matchInto(DB_TEXTS,startsDb,hasDb);
-  matchInto(ALL_SEEDS,startsSeed,hasSeed);
+  });
   const seen=new Set(),result=[];
   const push=(text,label)=>{if(seen.has(text)||text===frag.text)return false;seen.add(text);result.push(label&&label!==text?{text,label}:{text});return result.length>=limit;};
-  for(const group of [startsOwn,startsDb,startsSeed])for(const text of group)if(push(text))return result;
+  for(const group of starts)for(const text of group)if(push(text))return result;
   // Then look only at the last few characters typed: 「土壤質」 asks what usually follows 「質」 (or 「壤質」),
   // so a long, never-seen sentence still gets suggestions. text = whole fragment continued; label = what the chip shows.
-  for(const [suffix,cont] of suffixContinuations(frag.text,[own,DB_TEXTS,ALL_SEEDS]))
+  for(const [suffix,cont] of suffixContinuations(frag.text,lists))
    if(push(frag.text.slice(0,frag.text.length-suffix.length)+cont,cont))return result;
-  for(const group of [hasOwn,hasDb,hasSeed])for(const text of group)if(push(text))return result;
+  for(const group of has)for(const text of group)if(push(text))return result;
   return result;
  }
  const used=new Set(splitAllClauses(s));
@@ -310,25 +371,21 @@ export function suggestNotes({note='',caret=null,holes=[],limit=8}={}){
  let candidates;
  if(prev){
   const bare=stripTone(prev);
-  const dbHit=findDbEntry(prev);
-  const dbKey=dbHit&&dbHit.t!==prev&&dbHit.t!==bare?dbHit.t:null;
   candidates=[
-   ...projectFollows(holes,prev),
-   ...(bare!==prev?projectFollows(holes,bare):[]),
-   ...(DB_FOLLOWS[prev]??[]),
-   ...(bare!==prev?(DB_FOLLOWS[bare]??[]):[]),
-   ...(dbKey?(DB_FOLLOWS[dbKey]??[]):[]),
-   ...(SEED_FOLLOWS[prev]??[]),
-   ...(bare!==prev?(SEED_FOLLOWS[bare]??[]):[]),
-   ...own,
-   ...nextFacetBackfill(prev,bare)
+   ...projectFollows(lex,holes,prev),
+   ...(bare!==prev?projectFollows(lex,holes,bare):[]),
+   ...lex.follows(prev,bare),
+   ...ownRaw,
+   ...lex.backfill(prev,bare)
   ];
  }else{
-  candidates=!s.trim()?[...projectFirstClauses(holes),...JUDGE_SEEDS]:[];
+  candidates=!s.trim()?[...projectFirstClauses(lex,holes),...lex.openers]:[];
  }
  const seen=new Set(),result=[];
- for(const text of candidates){
-  if(!text||used.has(text)||seen.has(text))continue;
+ for(const raw of candidates){
+  if(!raw||used.has(raw)||used.has(normalizeClause(raw)))continue;
+  const text=lex.render(raw);
+  if(seen.has(text))continue;
   seen.add(text);result.push({text});
   if(result.length>=limit)break;
  }
