@@ -236,6 +236,34 @@ function matchesFragment(fragText,text){
  return Boolean(prefix&&fragText.length>prefix.length&&text.startsWith(prefix)&&text.slice(prefix.length).includes(fragText.slice(prefix.length)));
 }
 
+const SUFFIX_MAX=6,FUNCTION_CHARS=new Set([...'有之的為與及並且於呈而則在以也亦或、']);
+// [suffix, continuation starting with suffix] pairs, longest suffix first; within one length the lists keep their order (own → DB by count → seeds).
+// A one-character suffix that is a function word, or a continuation that adds a single character, is not worth a chip.
+export function suffixContinuations(fragment,lists){
+ const out=[],seen=new Set();
+ for(let k=Math.min(SUFFIX_MAX,fragment.length);k>=1;k--){
+  const suffix=fragment.slice(-k);
+  if(k===1&&FUNCTION_CHARS.has(suffix))continue;
+  const level=[],next=new Map();
+  lists.forEach((list,src)=>{for(const phrase of list){
+   let at=phrase.indexOf(suffix);
+   while(at>=0){
+    const cont=phrase.slice(at);
+    if(cont.length>=suffix.length+2){
+     const step=cont.slice(0,suffix.length+1);next.set(step,(next.get(step)??0)+1);
+     if(!seen.has(cont)){seen.add(cont);level.push([suffix,cont,src]);}
+     break;
+    }
+    at=phrase.indexOf(suffix,at+1);
+   }
+  }});
+  // This project's own wording first; then the most common next character: after 「質」, 「質地…」 before 「質豐富…」 (from 腐植質).
+  const rank=([,cont])=>next.get(cont.slice(0,suffix.length+1))??0;
+  out.push(...level.map((x,i)=>[x,i]).sort((a,b)=>(a[0][2]===0?0:1)-(b[0][2]===0?0:1)||rank(b[0])-rank(a[0])||a[1]-b[1]).map(([[suffix,cont]])=>[suffix,cont]));
+ }
+ return out;
+}
+
 export function suggestNotes({note='',caret=null,holes=[],limit=8}={}){
  if(!(limit>0))return [];
  const s=String(note??''),frag=currentFragment(s,caret);
@@ -267,13 +295,13 @@ export function suggestNotes({note='',caret=null,holes=[],limit=8}={}){
   matchInto(DB_TEXTS,startsDb,hasDb);
   matchInto(ALL_SEEDS,startsSeed,hasSeed);
   const seen=new Set(),result=[];
-  for(const group of [startsOwn,startsDb,startsSeed,hasOwn,hasDb,hasSeed]){
-   for(const text of group){
-    if(seen.has(text))continue;
-    seen.add(text);result.push({text});
-    if(result.length>=limit)return result;
-   }
-  }
+  const push=(text,label)=>{if(seen.has(text)||text===frag.text)return false;seen.add(text);result.push(label&&label!==text?{text,label}:{text});return result.length>=limit;};
+  for(const group of [startsOwn,startsDb,startsSeed])for(const text of group)if(push(text))return result;
+  // Then look only at the last few characters typed: 「土壤質」 asks what usually follows 「質」 (or 「壤質」),
+  // so a long, never-seen sentence still gets suggestions. text = whole fragment continued; label = what the chip shows.
+  for(const [suffix,cont] of suffixContinuations(frag.text,[own,DB_TEXTS,ALL_SEEDS]))
+   if(push(frag.text.slice(0,frag.text.length-suffix.length)+cont,cont))return result;
+  for(const group of [hasOwn,hasDb,hasSeed])for(const text of group)if(push(text))return result;
   return result;
  }
  const used=new Set(splitAllClauses(s));

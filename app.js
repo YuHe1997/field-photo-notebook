@@ -1388,7 +1388,7 @@ function renderNoteSuggest(){
  if(isTypingFragment({note,caret,holes})){
   if(modes)modes.hidden=true;
   const items=suggestNotes({note,caret,holes});
-  bar.replaceChildren(...items.map(({text:phrase})=>makeSuggestChip(phrase,()=>acceptNoteSuggestion(phrase))));
+  bar.replaceChildren(...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptNoteSuggestion(phrase))));
   bar.scrollLeft=0;bar.hidden=!items.length;
   return;
  }
