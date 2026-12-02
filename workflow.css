@@ -929,7 +929,14 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 #drillingForm .drilling-depth-field { flex-direction: row; align-items: center; gap: 10px; margin-bottom: 10px; white-space: nowrap; }
 #drillingForm .drilling-depth-field input { flex: 1; min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
 #drillingLayerForm label { margin-bottom: 10px; }
+#drillingLayerForm .drilling-note-field { margin-bottom: 4px; }
 #drillingLayerNote { min-height: 0 !important; }
+#drillingNoteSuggest { margin: 2px 0 6px; }
+#drillingNoteSuggest[hidden] { display: none !important; }
+#drillingMorePhrases { margin: 2px 0 10px; }
+#drillingMorePhrases summary { padding: 10px 0; font-size: 14.5px; font-weight: 650; color: var(--ink-2); cursor: pointer; }
+#drillingMorePhrases[open] summary { padding-bottom: 6px; }
+#drillingMorePhrases #drillingPhrasePicker { margin-bottom: 0; }
 #drillingLayers { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .drilling-layer { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
 .drilling-layer[data-editing="true"] { border-color: var(--clay); box-shadow: inset 0 0 0 1px var(--clay); }

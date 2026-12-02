@@ -10,6 +10,7 @@ import {getHoles,getAllHoles,addHoles,putHole,deleteHole} from './drilling-store
 import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,previousHole,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,corePhotoFileStems} from './drilling-form.js';
 import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,SURFACE_SEEDS,END_REASON_SEEDS,fillDepth,followDepth,firstSlot,appendPhrase,insertPhrase} from './drilling-phrases.js';
+import {suggestNotes,acceptSuggestion} from './drilling-suggest.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
@@ -1152,15 +1153,22 @@ function buildDrillingUI(){
  const soil=chipGroup(layerForm,'drillingSoilChips','土質'),other=document.createElement('input');other.type='text';other.id='drillingSoilOther';other.placeholder='輸入其他土質';other.maxLength=40;other.setAttribute('aria-label','其他土質');other.hidden=true;soil.append(other);
  other.addEventListener('input',()=>{drillingForm.soil=other.value;saveLayerDraft();});
  const note=field(layerForm,'drillingLayerNote','備註','textarea');note.rows=2;note.maxLength=2000;
+ note.parentElement.className='drilling-note-field';
  const trackCaret=()=>{drillingNoteCaret=note.selectionStart>=note.value.length?null:note.selectionStart;};
- note.addEventListener('input',()=>{drillingForm.note=note.value;trackCaret();saveLayerDraft();});
- for(const type of ['click','keyup','select'])note.addEventListener(type,trackCaret);
+ note.addEventListener('input',e=>{drillingForm.note=note.value;trackCaret();saveLayerDraft();if(!e.isComposing)renderNoteSuggest();});
+ note.addEventListener('compositionend',()=>{drillingForm.note=note.value;trackCaret();saveLayerDraft();renderNoteSuggest();});
+ for(const type of ['click','keyup','focus'])note.addEventListener(type,e=>{trackCaret();if(!e.isComposing)renderNoteSuggest();});
+ note.addEventListener('select',trackCaret);
  // Enter jumps to the next blank a phrase left, so 「__至__公分」 is: type, Enter, type.
  note.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const slot=firstSlot(note.value);if(slot){e.preventDefault();note.setSelectionRange(...slot);}});
+ const suggest=el('div','drillingNoteSuggest','','drilling-chips drilling-chips-scroll');
+ suggest.setAttribute('role','group');suggest.setAttribute('aria-label','建議片語');suggest.hidden=true;
+ layerForm.append(suggest);
+ const morePhrases=el('details','drillingMorePhrases');morePhrases.append(text('summary','更多片語'));
  const picker=el('div','drillingPhrasePicker','','drilling-chip-group');
  const tabs=el('div','drillingPhraseTabs','','drilling-chips drilling-chips-scroll drilling-phrase-tabs'),chips=el('div','drillingNoteChips','','drilling-chips drilling-chips-scroll');
  tabs.setAttribute('role','group');tabs.setAttribute('aria-label','備註片語分類');chips.setAttribute('role','group');chips.setAttribute('aria-label','備註片語（點一下加入，左右滑看更多）');
- picker.append(tabs,chips);layerForm.append(picker);
+ picker.append(tabs,chips);morePhrases.append(picker);layerForm.append(morePhrases);
  const layerActions=el('div','','','drilling-layer-actions');layerActions.append(button('drillingAddLayer','加入此層',()=>runDrilling(submitLayer)),button('drillingCancelLayer','取消編輯',()=>{drillingForm=emptyLayerForm();saveLayerDraft();renderDrillingEditor();}));layerForm.append(layerActions);
  const core=el('div','drillingCore','','drilling-core'),coreInput=document.createElement('input');coreInput.type='file';coreInput.accept='image/*';coreInput.setAttribute('capture','environment');coreInput.id='drillingCoreInput';coreInput.className='drilling-file-input';coreInput.tabIndex=-1;coreInput.setAttribute('aria-hidden','true');
  const preview=document.createElement('div');preview.id='drillingCorePreview';
@@ -1315,6 +1323,7 @@ function renderLayerForm(){
  const category=categories.find(c=>c.name===drillingPhraseCategory)||(own.phrases.length?own:SEED_CATEGORIES[0]);
  $('drillingPhraseTabs').replaceChildren(...categories.map(c=>chipButton(c.name,c===category,()=>{drillingPhraseCategory=c.name;renderLayerForm();$('drillingNoteChips').scrollLeft=0;})));
  $('drillingNoteChips').replaceChildren(...category.phrases.length?category.phrases.map(phrase=>chipButton(phrase,false,()=>addNotePhrase(phrase))):[text('span','加入幾層後，這裡會列出本案寫過的句子')]);
+ if(document.activeElement===noteBox)renderNoteSuggest();else{$('drillingNoteSuggest').hidden=true;$('drillingNoteSuggest').replaceChildren();}
  $('drillingAddLayer').textContent=editing?'儲存此層':'加入此層';$('drillingCancelLayer').hidden=!editing;
  $('drillingLayers').querySelectorAll('.drilling-layer').forEach((item,i)=>{item.dataset.editing=String(f.index===i);});
 }
@@ -1351,6 +1360,24 @@ function copyLayerFrom(source){
  const from=source==='above'?hole.layers[index-1]:previousHole(drillingHoles,hole)?.layers[index];if(!from)return;
  drillingForm={...f,color:from.color,soil:from.soil,note:from.note,otherSoil:!!from.soil&&!choices(drillingHoles,'soil').includes(from.soil)};
  saveLayerDraft();renderLayerForm();drillingSay(`已複製${source==='above'?'上一層':`上一孔 ${holeName(previousHole(drillingHoles,hole))} 第 ${index+1} 層`}的土色、土質、備註；請輸入底部深度後按「${f.index===null?'加入此層':'儲存此層'}」`);
+}
+function renderNoteSuggest(){
+ const bar=$('drillingNoteSuggest');if(!bar)return;
+ const items=suggestNotes({note:drillingForm.note,caret:drillingNoteCaret,holes:drillingHoles});
+ bar.replaceChildren(...items.map(({text:phrase})=>{
+  const b=chipButton(phrase,false,()=>acceptNoteSuggestion(phrase));
+  b.addEventListener('pointerdown',e=>e.preventDefault());
+  b.addEventListener('mousedown',e=>e.preventDefault());
+  return b;
+ }));
+ bar.scrollLeft=0;bar.hidden=!items.length;
+}
+function acceptNoteSuggestion(phrase){
+ const box=$('drillingLayerNote'),r=acceptSuggestion(drillingForm.note,drillingNoteCaret,phrase);
+ drillingForm.note=r.note;box.value=r.note;drillingNoteCaret=r.caret>=r.note.length?null:r.caret;saveLayerDraft();
+ if(document.activeElement!==box)box.focus({preventScroll:true});
+ if(r.select){box.setSelectionRange(...r.select);const bar=$('drillingNoteSuggest');bar.hidden=true;bar.replaceChildren();}
+ else{box.setSelectionRange(r.caret,r.caret);renderNoteSuggest();}
 }
 function addNotePhrase(phrase){
  const box=$('drillingLayerNote'),r=insertPhrase(drillingForm.note,phrase,drillingNoteCaret);
