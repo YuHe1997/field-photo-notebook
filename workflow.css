@@ -931,8 +931,15 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 #drillingLayerForm label { margin-bottom: 10px; }
 #drillingLayerForm .drilling-note-field { margin-bottom: 4px; }
 #drillingLayerNote { min-height: 0 !important; }
+#drillingSuggestModes { display: inline-flex; align-items: center; gap: 2px; margin: 2px 0 4px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--paper-2); max-width: 100%; }
+#drillingSuggestModes[hidden] { display: none !important; }
+#drillingSuggestModes button { min-height: 32px !important; height: 32px; padding: 0 10px !important; border: 1px solid transparent; border-radius: 7px !important; background: transparent; color: var(--ink-2); font-size: 13.5px; font-weight: 600; line-height: 1; white-space: nowrap; }
+#drillingSuggestModes button[aria-pressed="true"] { background: var(--surface); border-color: var(--brand); color: var(--brand); box-shadow: none; }
+#drillingSuggestModes button:disabled { background: transparent !important; border-color: transparent !important; color: #9a907c !important; }
 #drillingNoteSuggest { margin: 2px 0 6px; }
 #drillingNoteSuggest[hidden] { display: none !important; }
+.drilling-suggest-facet { flex-shrink: 0; align-self: center; margin-left: 4px; font-size: 13.5px; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
+.drilling-suggest-facet:first-child { margin-left: 0; }
 #drillingMorePhrases { margin: 2px 0 10px; }
 #drillingMorePhrases summary { padding: 10px 0; font-size: 14.5px; font-weight: 650; color: var(--ink-2); cursor: pointer; }
 #drillingMorePhrases[open] summary { padding-bottom: 6px; }
