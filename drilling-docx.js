@@ -1,18 +1,20 @@
-// 遺址鑽探記錄表: one table per hole, one hole per page, laid out like the 北港 / 南科 blank template.
+// 遺址鑽探記錄表: one table per hole, one hole per page, laid out like the 北港 / 南科 blank template
+// (same rows, labels, 9817-wide table and 1.27 cm margins). Columns are rebalanced from the template's
+// [2706,1691,370,1120,3930] so 備註 gets the width, keeping the left/right split of the top rows at 4767.
 import {zipStore,xmlText} from './docx.js';
-import {validateHole,sortHoles,holeDepth,colorText,drillingDate,outputNotes} from './drilling-form.js';
+import {validateHole,sortHoles,holeDepth,drillingDate,outputNotes} from './drilling-form.js';
 const XML='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REL='http://schemas.openxmlformats.org/package/2006/relationships';
 const namespaces=`xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${R}" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"`;
-export const DRILLING_GRID=Object.freeze([2706,1691,370,1120,3930]);
-const TABLE_WIDTH=9817,CELL_MARGIN=28,EMU_PER_TWIP=635;
+export const DRILLING_GRID=Object.freeze([2000,1850,917,600,4450]);
+const TABLE_WIDTH=9817,CELL_MARGIN=85,CELL_MARGIN_Y=28,EMU_PER_TWIP=635;
 // The core photo fills the cell width; very tall photos are capped at 13 cm so the table stays near one page.
 const PHOTO_MAX_CX=(TABLE_WIDTH-2*CELL_MARGIN)*EMU_PER_TWIP,PHOTO_MAX_CY=4680000;
 const rPr=bold=>`<w:rPr><w:rFonts w:ascii="標楷體" w:eastAsia="標楷體" w:hAnsi="標楷體" w:hint="eastAsia"/>${bold?'<w:b/>':'<w:bCs/>'}<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>`;
 const run=(value,bold)=>value?`<w:r>${rPr(bold)}${value.replace(/\r\n?/g,'\n').split('\n').map(s=>`<w:t xml:space="preserve">${xmlText(s)}</w:t>`).join('<w:br/>')}</w:r>`:'';
-const paragraph=(content,{jc='',bold=false,pageBreak=false}={})=>`<w:p><w:pPr>${pageBreak?'<w:pageBreakBefore/>':''}${jc?`<w:jc w:val="${jc}"/>`:''}${rPr(bold)}</w:pPr>${content}</w:p>`;
-function cell(start,span,content,{center=false}={}){
+const paragraph=(content,{jc='',bold=false,pageBreak=false,space=0}={})=>`<w:p><w:pPr>${pageBreak?'<w:pageBreakBefore/>':''}${space?`<w:spacing w:before="${space}" w:after="${space}"/>`:''}${jc?`<w:jc w:val="${jc}"/>`:''}${rPr(bold)}</w:pPr>${content}</w:p>`;
+function cell(start,span,content,{center=true}={}){
  const width=DRILLING_GRID.slice(start,start+span).reduce((a,b)=>a+b,0);
  return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span>1?`<w:gridSpan w:val="${span}"/>`:''}${center?'<w:vAlign w:val="center"/>':''}</w:tcPr>${content}</w:tc>`;
 }
@@ -38,15 +40,15 @@ export async function drillingDocx(holes,{photos=new Map()}={}){
    row(360,[cell(0,3,label(`地表下鑽探深度：${holeDepth(hole)}cm`)),cell(3,2,label(''))]),
    row(336,[cell(0,3,label('標準高：　　m')),cell(3,2,label('海拔高度：　　m'))]),
    row(20,[cell(0,1,label('地表下深度（cm）',{jc:'center'})),cell(1,1,label('土色',{jc:'center'})),cell(2,2,label('土質',{jc:'center'})),cell(4,1,label('備註',{jc:'center'}),{center:true})]),
-   ...layers.map((l,i)=>row(1134,[cell(0,1,body(l?`${l.from}~${l.to}`:''),{center:true}),cell(1,1,body(l?colorText(l.color):''),{center:true}),cell(2,2,body(l?.soil??''),{center:true}),cell(4,1,body(notes[i],'both'),{center:true})])),
-   row(491,[cell(0,5,label('土芯照',{jc:'center'}),{center:true})]),
-   row(1134,[cell(0,5,paragraph(photo?picture(photo):'',{jc:'center'}),{center:true})],{cantSplit:true})
+   ...layers.map((l,i)=>row(1134,[cell(0,1,body(l?`${l.from}~${l.to}`:'','center')),cell(1,1,body(l?.color?[l.color.notation,l.color.name].filter(Boolean).join('\n'):'','center')),cell(2,2,body(l?.soil??'','center')),cell(4,1,body(notes[i],'both'))])),
+   row(491,[cell(0,5,label('土芯照',{jc:'center'}))]),
+   row(1134,[cell(0,5,paragraph(photo?picture(photo):'',{jc:'center',space:57}))],{cantSplit:true})
   ];
   const borders=['top','left','bottom','right','insideH','insideV'].map(e=>`<w:${e} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`).join('');
-  return `<w:tbl><w:tblPr><w:tblW w:w="${TABLE_WIDTH}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${CELL_MARGIN}" w:type="dxa"/><w:right w:w="${CELL_MARGIN}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${DRILLING_GRID.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="${TABLE_WIDTH}" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${CELL_MARGIN_Y}" w:type="dxa"/><w:left w:w="${CELL_MARGIN}" w:type="dxa"/><w:bottom w:w="${CELL_MARGIN_Y}" w:type="dxa"/><w:right w:w="${CELL_MARGIN}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${DRILLING_GRID.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl>`;
  }
  const tables=sortHoles(holes.map(validateHole)).map(table).join('<w:p/>');
- const document=XML+`<w:document ${namespaces}><w:body>${tables}<w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1800" w:bottom="1440" w:left="1800" w:header="851" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+ const document=XML+`<w:document ${namespaces}><w:body>${tables}<w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="510" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`;
  const types=XML+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
  return zipStore([['[Content_Types].xml',new Blob([types])],['_rels/.rels',new Blob([XML+`<Relationships xmlns="${REL}"><Relationship Id="document" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`])],['word/document.xml',new Blob([document])],['word/_rels/document.xml.rels',new Blob([XML+`<Relationships xmlns="${REL}">${relations.join('')}</Relationships>`])],...media]);
 }
