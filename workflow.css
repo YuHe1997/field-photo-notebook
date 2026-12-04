@@ -1050,3 +1050,4 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .specimen-result.small strong { font-size: 1.2em; }
 .specimen-photo img { width: 100%; max-width: 420px; border-radius: 10px; margin-top: 10px; }
 .specimen-done { font-size: 1.15em; font-weight: 600; color: #1a4a3c; }
+.fact-checklist .fact.off { opacity: .45; border-style: dotted; }

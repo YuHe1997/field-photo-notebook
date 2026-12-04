@@ -1943,9 +1943,11 @@ function renderWorkChips(id){
  // 五要素常駐清單（這一條 ✓／✗）；點了 ✗ 的要素，建議列換成那個要素的寫法。
  const list=on?factChecklist({text:input.value,caret,records,areas,coordinates:id==='monWorkScope'}):null,facts=$(id+'Facts');
  if(on){
-  if(factPick?.id===id&&!list?.items.some(i=>i.key===factPick.key&&!i.have))factPick=null;
+  if(factPick?.id===id&&(list?.disabled||!list?.items.some(i=>i.key===factPick.key&&!i.have)))factPick=null;
   facts.replaceChildren(...(list?.items??[]).map(({key,have})=>{
    if(have){const t=text('span',key+' ✓');t.className='fact';return t;}
+   // 主項目（營造公司那行）：列出但不能點。
+   if(list.disabled){const t=text('span',key);t.className='fact off';return t;}
    const b=text('button',key+' ✗');b.type='button';b.className='fact';b.setAttribute('aria-pressed',String(factPick?.id===id&&factPick.key===key));
    b.addEventListener('pointerdown',e=>e.preventDefault());b.addEventListener('mousedown',e=>e.preventDefault());
    // 座標 ✗：直接開照片（紀錄集），點一張就把座標貼進這條。

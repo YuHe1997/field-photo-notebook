@@ -86,20 +86,17 @@ export function insertCoordinates(text,caret,coords){
  const next=s.slice(0,item.contentStart)+core+added+s.slice(item.end);
  return {text:next,caret:item.contentStart+core.length+added.length};
 }
+// 老闆 12-04「不論怎麼樣 5 要素都存在，跟片語一上一下」：不再依工作類型挑要素，五項（加座標）一律列出。
+// 主項目（承包商那行）也列，但不能點（disabled），避免把位置、機具補進營造公司那行。
 export function factChecklist({text='',caret=null,records=[],areas=[],coordinates=false}={}){
- const s=String(text??''),item=itemAt(s,caret);
- if(lineKind(s,item.pos)==='main')return null;
- const c=item.content;
- if(c.replace(/[。，,]/g,'').length<2||isContractor(c.replace(/[：:。]$/,'')))return null;
- const have=new Set(factsIn(c)),w=work(c),earth=EARTHWORK.test(w);
- const wanted=['位置',...(earth?['範圍深度','土方去向']:[]),...(MACHINE_WORK.test(w)?['機具']:[]),...(ADVANCING.test(w)?['方向']:[])];
- const keys=FACTS.map(f=>f.key).filter(k=>wanted.includes(k)||have.has(k));
- const order=['位置','範圍深度','土方去向','機具','方向'];
+ const s=String(text??''),item=itemAt(s,caret),c=item.content;
+ const disabled=lineKind(s,item.pos)==='main'||isContractor(c.replace(/[：:。]$/,''));
+ const have=disabled?new Set():new Set(factsIn(c));
  const places=()=>[...new Set([...(areas??[]).filter(a=>a?.name&&a.weight>0).sort((a,b)=>b.weight-a.weight).map(a=>a.name.length===1?'「'+a.name+'」':quoteAreas(a.name)),...topPlaces(records,5)])].slice(0,5);
- const options=key=>(key==='位置'?places():key==='範圍深度'&&!/挖|溝|鑽孔/.test(work(c))?['表土推平未下挖','範圍東西向約__公尺、南北向約__公尺']:OPTIONS[key]).map(t=>({text:t,label:t,fact:key}));
- const items=order.filter(k=>keys.includes(k)).map(key=>({key,have:have.has(key)}));
- if(coordinates)items.push({key:'座標',have:HAS_COORD.test(c)});
- return {items,options};
+ const options=key=>(key==='位置'?places():key==='範圍深度'&&!/挖|溝|鑽孔/.test(work(c))&&EARTHWORK.test(work(c))?['表土推平未下挖','範圍東西向約__公尺、南北向約__公尺']:OPTIONS[key]).map(t=>({text:t,label:t,fact:key}));
+ const items=['位置','範圍深度','土方去向','機具','方向'].map(key=>({key,have:have.has(key)}));
+ if(coordinates)items.push({key:'座標',have:!disabled&&HAS_COORD.test(c)});
+ return {items,options,disabled};
 }
 
 // 補上一個要素：位置放在這條開頭；其餘接在這條最後（句尾「。」移到最後）。select = 第一個空格。
