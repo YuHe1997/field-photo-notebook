@@ -11,7 +11,7 @@ import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLay
 import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
-import {suggestWork,acceptWork,nextBlank} from './nanke-work-suggest.js';
+import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay} from './nanke-work-suggest.js';
 import {factHints,acceptHint} from './nanke-work-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
@@ -1777,6 +1777,7 @@ function readMonInputs(preserveWhitespace = true){
 }
 function fillMonInputs(data){
  for(const [key, id] of Object.entries(MON_FIELDS)) $(id).value = data?.[key] !== undefined && data?.[key] !== null ? data[key] : '';
+ try{refreshPrevLocal();}catch{}
 }
 function loadMonForm(day){
  return monDraftManager.getDraft(day || displayedDay());
@@ -2186,6 +2187,34 @@ $('fillMonTemplate').onclick=async()=>{
  }catch(e){updateMonStatusUI();$('monStatus').textContent='套用未完成：'+e.message;say('套用未完成：'+e.message);}
  finally{monitoringWorking=false;monitoringControls();}
 };
+// 沿用本機上一筆（老闆 12-04）：不用登入母表；今天作業項目空白時才出現，數字換成 __，套用前表單先備份（可用「還原上一份表單備份」復原）。
+function previousLocalDraft(){
+ const day=displayedDay(),storage=safeGetLocalStorage();if(!storage||!validDay(day))return null;
+ const [head,tail]=monKey('\u0000').split('\u0000'),entries=[];
+ try{for(let i=0;i<storage.length;i++){const k=storage.key(i)??'';if(!k.startsWith(head)||!k.endsWith(tail))continue;const d=k.slice(head.length,k.length-tail.length);if(!validDay(d))continue;try{entries.push([d,JSON.parse(storage.getItem(k))]);}catch{}}}catch{}
+ return previousFilledDay(entries,day);
+}
+function refreshPrevLocal(){
+ const b=$('fillPrevLocal');if(!b)return;
+ const prev=isNanke()&&!$('monWorkScope').value.trim()?previousLocalDraft():null;
+ b.hidden=!prev;if(prev)b.textContent=`沿用本機上一筆（${Number(prev[0].slice(5,7))}/${Number(prev[0].slice(8))}）`;
+ b.disabled=monitoringWorking||uploadingPhotos||dayTransitioning;
+}
+$('fillPrevLocal').onclick=()=>{
+ if(monitoringWorking||uploadingPhotos||dayTransitioning)return;
+ try{
+  const day=displayedDay(),prev=previousLocalDraft();if(!prev)throw Error('本機沒有更早的作業項目。');
+  const current=readMonInputs(true);
+  if(current.workScope.trim())throw Error('今天的作業項目已經有內容，未覆蓋。');
+  if(!confirm(`沿用本機 ${prev[0]} 的表單？\n深度、長度等數字會換成 __ 讓你重填；監看日期保留「${current.date}」，照片不帶入。目前表單會先保存備份。`))return;
+  preserveTemplateForm(day,current);
+  const saved=monDraftManager.saveDraft(day,carryOver(prev[1],Object.keys(MON_FIELDS),current));fillMonInputs(saved.data);
+  monDraftManager.setStatus(day,{status:saved.success?`已沿用本機 ${prev[0]}；數字已換成 __，按 Enter 跳下一格。可用「還原上一份表單備份」復原。`:'已帶入文字，但草稿尚未儲存成功；套用前表單備份已保留。',isError:!saved.success,isUnsaved:!saved.success});
+  updateMonStatusUI();refreshPrevLocal();
+  const ta=$('monWorkScope'),blank=nextBlank(ta.value,0)??(i=>i<0?null:[i,i+2])(ta.value.indexOf('__'));ta.focus();if(blank)ta.setSelectionRange(...blank);
+ }catch(e){say('沿用未完成：'+e.message);$('monStatus').textContent='沿用未完成：'+e.message;}
+};
+$('monWorkScope').addEventListener('input',refreshPrevLocal);
 $('restoreMonTemplate').onclick=()=>{
  if(monitoringWorking||uploadingPhotos||dayTransitioning)return;
  try{const day=displayedDay(),backup=templateBackup(day);if(!backup)throw Error('沒有此工作日的表單備份。');if(!confirm('還原上一份表單備份？目前表單也會先另存備份；不改動照片或母表。'))return;preserveTemplateForm(day,readMonInputs(true));const saved=monDraftManager.saveDraft(day,backup.fields);fillMonInputs(saved.data);updateMonStatusUI();}catch(e){say('還原未完成：'+e.message);}
@@ -2226,7 +2255,7 @@ function monitoringControls(){
  const busy=monitoringWorking||uploadingPhotos||dayTransitioning;
  for(const id of [...Object.values(MON_FIELDS),'addMainItem','addChildItem','syncStrata','monRetrySave','monOverwriteConflict','monOverwriteCorrupt'])$(id).disabled=dayTransitioning;
  for(const id of ['viewPhotoCoordinates','exportMonDocx','uploadDrive','uploadPhotosToDrive','browseMonitoringDriveFolders','browseDriveFolders','driveFolder','photoDriveFolder','monitoringAutoDailySubfolder','autoDailySubfolder','connectDrive','switchGoogleAccount','masterDocUrl','masterTab','checkMaster','photoAlsoDoc','fillMonTemplate','restoreMonTemplate','loginMonthMaster','browseMasterDocuments'])$(id).disabled=busy;
- refreshStandaloneOptions();
+ refreshStandaloneOptions();refreshPrevLocal();
  $('fillMonTemplate').disabled=busy||!masterReady();$('fillDisabledReason').hidden=masterReady();$('finishMasterSetup').disabled=busy||!masterReady();refreshMasterSelection();
  $('appendMaster').disabled=busy||!masterReady()||!validDay(displayedDay())||displayedDay()!==$('workDay').value;$('openMaster').disabled=busy||!checkedMaster;
 }

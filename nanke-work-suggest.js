@@ -130,3 +130,16 @@ export function nextBlank(text,caret){
  return i<0?null:[lineStart+i,lineStart+i+SLOT.length];
 }
 export {SLOT};
+
+// 「沿用本機上一筆」：數字＋公分／公尺換成 __（今天一定要重填，不會把昨天的深度當今天的），其餘照抄、編號與換行不動。
+export const blankMeasures=text=>String(text??'').replace(MEASURE,SLOT).replace(/__(\s*)(?:[-~～至到－])(\s*)__/g,'__～__');
+// prev：上一個有填作業項目的工作日草稿。監看日期保留今天的。
+export function carryOver(prev,fields,today){
+ const out={};
+ for(const key of fields)out[key]=key==='date'?today.date??'':key==='workScope'||key==='strataDesc'?blankMeasures(prev?.[key]):String(prev?.[key]??'');
+ return out;
+}
+// 本機草稿裡，今天之前最近一個作業項目有內容的工作日。entries：[[day, draft]]。
+export function previousFilledDay(entries,today){
+ return entries.filter(([day,d])=>day<today&&typeof d?.workScope==='string'&&d.workScope.trim()).sort((a,b)=>b[0].localeCompare(a[0]))[0]??null;
+}
