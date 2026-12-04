@@ -12,10 +12,19 @@ export const SHANHUA_DEFAULTS=Object.freeze({
  suggestion:'建議持續監看，監看過程中如發現任何涉文化資產標的，將依《文化資產保存法》第33條、第57條、第77條、第88條規定辦理。若有發現疑似考古遺址文化資產時，將即通報主管機關依照「文化資產保存法施行細則第27條及27之1條」辦理。',
  report:'無。',mapCaption:'善美大道339號'
 });
+export const SHANHUA_ID='shanhua-1350pscp';
+// 監看紀錄表 projects. layout picks the Word layout in shanhua-docx.js; defaults override SHANHUA_DEFAULTS.
+export const RECORD_SHEETS=Object.freeze({
+ [SHANHUA_ID]:Object.freeze({projectName:SHANHUA_PROJECT_NAME,title:'善化監看紀錄',layout:'shanhua',defaults:Object.freeze({})}),
+ 'guanmiao-monitoring':Object.freeze({projectName:'「台19甲線47K+350~50K+800（新樁號49K+482~52K+934）拓寬工程」施工期間文化資產監看計畫',title:'關廟監看紀錄',layout:'guanmiao',defaults:Object.freeze({owner:'',contractor:'茂新營造工程股份有限公司',location:'打鹿洲、關廟．深坑子',placeName:'',site:'打鹿洲遺址',stratigraphy:'',naturalLayer:false,features:'無',report:'未見史前遺物。',mapCaption:''})})
+});
+export const recordSheetOf=id=>RECORD_SHEETS[id]??RECORD_SHEETS[SHANHUA_ID];
+export const recordSheetDefaults=id=>({...SHANHUA_DEFAULTS,...recordSheetOf(id).defaults});
 export const SHANHUA_FIXED_FIELDS=Object.freeze(['owner','contractor','location','placeName','site']);
-export function fillShanhuaFixedDefaults(form){
- const filled=structuredClone(form);
- for(const key of SHANHUA_FIXED_FIELDS)if(typeof filled[key]!=='string'||!filled[key].trim())filled[key]=SHANHUA_DEFAULTS[key];
+// A fixed field may be blank on purpose when the project's own default is blank (關廟 has no separate 業主／小地名).
+export function fillShanhuaFixedDefaults(form,id=SHANHUA_ID){
+ const filled=structuredClone(form),defaults=recordSheetDefaults(id);
+ for(const key of SHANHUA_FIXED_FIELDS)if(typeof filled[key]!=='string'||!filled[key].trim())filled[key]=defaults[key];
  return filled;
 }
 export function rocDate(day){
@@ -24,8 +33,8 @@ export function rocDate(day){
  if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==day)throw Error('日期無效');
  return `${Number(day.slice(0,4))-1911}年${day.slice(5,7)}月${day.slice(8,10)}日`;
 }
-export function emptyShanhuaForm(day,remembered={}){
- const form=structuredClone(SHANHUA_DEFAULTS);
+export function emptyShanhuaForm(day,remembered={},id=SHANHUA_ID){
+ const form=structuredClone(recordSheetDefaults(id));
  for(const key of SHANHUA_CARRY_FIELDS){
   const value=remembered?.[key],fallback=form[key];
   if(fallback&&typeof fallback==='object'){
@@ -35,7 +44,7 @@ export function emptyShanhuaForm(day,remembered={}){
   }else if(typeof value===typeof fallback)form[key]=value;
  }
  form.carried=[...SHANHUA_CARRY_FIELDS,'report'];
- form.day=day;form.docDate=localDay();return fillShanhuaFixedDefaults(validateShanhuaForm(form));
+ form.day=day;form.docDate=localDay();return fillShanhuaFixedDefaults(validateShanhuaForm(form),id);
 }
 export function validateShanhuaForm(form){
  const fail=()=>{throw Error('善化表單資料格式無效');};

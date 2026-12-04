@@ -1,6 +1,6 @@
 import {zipStore,xmlText} from './docx.js';
 import {validDay,workDayOf} from './core.js';
-import {validateNuke1Form,nuke1Date,NUKE1_PROJECT_NAME,NUKE1_REMARK,NUKE1_LABELS} from './nuke1-form.js';
+import {validateNuke1Form,nuke1Date,NUKE1_ID,NUKE1_REMARK,NUKE1_LABELS,journalOf} from './nuke1-form.js';
 const XML='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REL='http://schemas.openxmlformats.org/package/2006/relationships';
@@ -34,11 +34,11 @@ export function splitNuke1Groups(groups,placements){
  const choices=nuke1Placements(groups,placements);
  return {strataGroups:groups.filter(g=>choices[g.id]==='8'),relatedGroups:groups.filter(g=>choices[g.id]==='14')};
 }
-export async function nuke1Docx(form,{strataGroups=[],relatedGroups=[],monitorSignature=null,leaderSignature=null}={}){
- const f=validateNuke1Form(form),media=[],relations=[];
+export async function nuke1Docx(form,{strataGroups=[],relatedGroups=[],monitorSignature=null,leaderSignature=null,project=NUKE1_ID}={}){
+ const f=validateNuke1Form(form),journal=journalOf(project),media=[],relations=[];
  function picture(image,signature=false){
   if(!(image?.blob instanceof Blob)||!['image/jpeg','image/png'].includes(image.blob.type)||!Number.isFinite(image.width)||image.width<=0||!Number.isFinite(image.height)||image.height<=0)throw Error('圖片格式無效');
-  const id=media.length+1,ext=image.blob.type==='image/png'?'png':'jpg',scale=Math.min((signature?1004400:2766154)/image.width,(signature?752400:2074616)/image.height),cx=Math.round(image.width*scale),cy=Math.round(image.height*scale);
+  const id=media.length+1,ext=image.blob.type==='image/png'?'png':'jpg',scale=Math.min((signature?1004400:journal.photo[0])/image.width,(signature?752400:journal.photo[1])/image.height),cx=Math.round(image.width*scale),cy=Math.round(image.height*scale);
   media.push([`word/media/image${id}.${ext}`,image.blob]);relations.push(`<Relationship Id="image${id}" Type="${R}/image" Target="media/image${id}.${ext}"/>`);
   return `<w:r>${font}<w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="image${id}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}.${ext}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="image${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
  }
@@ -52,16 +52,16 @@ export async function nuke1Docx(form,{strataGroups=[],relatedGroups=[],monitorSi
    return content;
   }).join('');
  }
- const widths=[3402,1266,1853,3544];
+ const widths=journal.grid;
  function cell(span,content,start=0){return `<w:tc><w:tcPr><w:tcW w:w="${widths.slice(start,start+span).reduce((a,b)=>a+b,0)}" w:type="dxa"/><w:gridSpan w:val="${span}"/></w:tcPr>${content}</w:tc>`;}
  const row=cells=>`<w:tr>${cells.join('')}</w:tr>`;
  function field(key,span=4,start=0){
-  const label=NUKE1_LABELS[key]+(['contractor','location','site','workScope','soil','color','advice','otherEvents'].includes(key)?'：':''),separate=['soil','color','remains','artifacts','features','advice'].includes(key);
+  const label=NUKE1_LABELS[key]+(['contractor','location','site','workScope','soil','color','advice','otherEvents'].includes(key)?'：':''),separate=[...(journal.inlineSoil?[]:['soil','color']),'remains','artifacts','features','advice'].includes(key);
   return cell(span,separate?paragraph(label)+(f[key]?paragraph(f[key]):''):paragraph(label+f[key]),start);
  }
  const signature=image=>image===null?paragraph(''):imageParagraph([picture(image,true)]);
  const rows=[
-  row([cell(4,paragraph('1.工程名稱：'+NUKE1_PROJECT_NAME))]),
+  row([cell(4,paragraph('1.工程名稱：'+journal.projectName))]),
   row([field('contractor')]),
   row([field('location',2),field('site',2,2)]),
   row([field('workScope')]),
@@ -74,7 +74,7 @@ export async function nuke1Docx(form,{strataGroups=[],relatedGroups=[],monitorSi
   row([cell(1,paragraph(nuke1Date(f.day))),cell(2,signature(monitorSignature),1),cell(1,signature(leaderSignature),3)])
  ];
  const borders=['top','left','bottom','right','insideH','insideV'].map(e=>`<w:${e} w:val="single" w:sz="4" w:color="000000"/>`).join('');
- const document=XML+`<w:document ${namespaces}><w:body><w:tbl><w:tblPr><w:tblW w:w="10065" w:type="dxa"/><w:tblInd w:w="-5" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${widths.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl><w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="851" w:right="849" w:bottom="568" w:left="993" w:header="851" w:footer="340"/></w:sectPr></w:body></w:document>`;
+ const document=XML+`<w:document ${namespaces}><w:body><w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a,b)=>a+b,0)}" w:type="dxa"/><w:tblInd w:w="-5" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${widths.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl><w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="851" w:right="849" w:bottom="568" w:left="993" w:header="851" w:footer="340"/></w:sectPr></w:body></w:document>`;
  const types=XML+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
  return zipStore([['[Content_Types].xml',new Blob([types])],['_rels/.rels',new Blob([XML+`<Relationships xmlns="${REL}"><Relationship Id="document" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`])],['word/document.xml',new Blob([document])],['word/_rels/document.xml.rels',new Blob([XML+`<Relationships xmlns="${REL}">${relations.join('')}</Relationships>`])],...media]);
 }

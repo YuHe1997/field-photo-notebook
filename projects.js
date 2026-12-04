@@ -8,10 +8,14 @@ export const PROJECT_KINDS=Object.freeze([
  Object.freeze({id:'monitoring',label:'監看'}),
  Object.freeze({id:'excavation',label:'發掘'})
 ]);
+// monitoringFormat names a form family, not one project: 'shanhua' = 監看紀錄表 (善化、關廟), 'nuke1' = 監看工作日誌 1–15 項 (核一、北港).
+// Per-project wording, defaults and Word layout live in shanhua-form.js RECORD_SHEETS and nuke1-form.js JOURNALS.
 export const PROJECTS=Object.freeze([
  Object.freeze({id:DEFAULT_PROJECT,name:'南部科學園區嘉義園區二期考古遺址監看計畫',shortName:'南科嘉義二期',areaReference:true,monitoringFormat:'nanke',kind:'monitoring'}),
  Object.freeze({id:'shanhua-1350pscp',name:'臺南市善化區光復路至文昌路1350PSCP汰換管線工程施工監看計畫',shortName:'善化 1350PSCP 汰換管線',areaReference:false,monitoringFormat:'shanhua',kind:'monitoring'}),
  Object.freeze({id:'nuke1-monitoring',name:'核能一廠三號低放射性廢棄物貯存庫暨土石方暫置場興建工程',shortName:'核一監看案',areaReference:false,monitoringFormat:'nuke1',kind:'monitoring'}),
+ Object.freeze({id:'beigang-monitoring',name:'北港共融環境改善整體計畫一期工程',shortName:'北港監看',areaReference:false,monitoringFormat:'nuke1',kind:'monitoring'}),
+ Object.freeze({id:'guanmiao-monitoring',name:'台19甲線47K+350~50K+800（新樁號49K+482~52K+934）拓寬工程施工期間文化資產監看計畫',shortName:'關廟台19甲監看',areaReference:false,monitoringFormat:'shanhua',kind:'monitoring'}),
  Object.freeze({id:'nanke-chiayi-2-drilling',name:'南部科學園區嘉義園區二期考古鑽探',shortName:'南科嘉義二期鑽探',areaReference:true,monitoringFormat:'drilling',kind:'drilling'})
 ]);
 export const projectsOfKind=kind=>PROJECTS.filter(p=>p.kind===kind);
