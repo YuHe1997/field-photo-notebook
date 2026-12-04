@@ -160,6 +160,17 @@ export async function dailyFolderParent(parentId,day){
  if(month&&folder.parents?.[0])return (await ensureNamedFolder(folder.parents[0],month)).id;
  return folder.id;
 }
+// 老闆 12-04「固定位置」：有 photoRoot 的專案不讓人選資料夾，一律 根資料夾 / 當月 / 當天。
+// month 'cn'＝嘉義「115年12月監看紀錄」；'ym'＝核一「11512」。
+export function photoMonthName(day,style){
+ const d=rocDayName(day),y=d.slice(0,3),m=d.slice(3,5);
+ return style==='ym'?y+m:`${y}年${Number(m)}月監看紀錄`;
+}
+export const fixedPhotoPath=(root,day)=>[root.name,photoMonthName(day,root.month),rocDayName(day)];
+export async function ensureFixedDayFolder(root,day){
+ const month=await ensureNamedFolder(root.id,photoMonthName(day,root.month));
+ return ensureNamedFolder(month.id,rocDayName(day));
+}
 export async function ensureDailyFolder(parentId,day){
  const folderName=rocDayName(day);
  parentId=await dailyFolderParent(parentId,day);

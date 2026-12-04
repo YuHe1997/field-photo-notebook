@@ -23,7 +23,7 @@ const isNuke1=()=>projectInfo(currentProject).monitoringFormat==='nuke1';
 const projectSnapshot=s=>({...s,photos:s.photos.filter(p=>projectOf(p)===currentProject),groups:s.groups.filter(g=>projectOf(g)===currentProject)});
 import {compareGroups} from './ordering.js';
 import * as docsAppendInfo from './docs-append.js';
-import {authorize,hasToken,parseDriveId,uploadDayDoc,validateGoogleDocName,uploadOriginalPhoto,formatPhotoFileName,listSubfolders,listMonitoringDocuments,listSharedDrives,verifyFolder,createFolder,ensureDailyFolder,inspectMaster,appendMonitoringRecord,rocDayName,uploadFile,readSheet,appendSheetRows,updateSheet,preloadGoogle} from './drive.js';
+import {authorize,hasToken,parseDriveId,uploadDayDoc,validateGoogleDocName,uploadOriginalPhoto,formatPhotoFileName,listSubfolders,listMonitoringDocuments,listSharedDrives,verifyFolder,createFolder,ensureDailyFolder,inspectMaster,appendMonitoringRecord,rocDayName,fixedPhotoPath,ensureFixedDayFolder,uploadFile,readSheet,appendSheetRows,updateSheet,preloadGoogle} from './drive.js';
 import {SPECIMEN_KINDS,specimenRows,claimSpecimens,currentSeq,specimenNumber,rowsOfNumbers,specimenPhotoStem} from './specimen.js';
 import {preparePhotoGroups,photoTableDocx,tablePlan,monitoringDocx,monitoringRowLayout,exportJpeg} from './docx.js';
 import {
@@ -2412,7 +2412,14 @@ function refreshStandaloneOptions(){
 const dayFolderKey=day=>projectKey(`field-photo-day-folder-${day}`,currentProject),dayDocKey=day=>projectKey(`field-standalone-doc-${day}`,currentProject);
 function readJson(key){try{const raw=safeGetLocalStorage()?.getItem(key);return raw?JSON.parse(raw):null;}catch{return null;}}
 function writeJson(key,value){try{safeGetLocalStorage()?.setItem(key,JSON.stringify(value));}catch{}}
+// 固定位置的專案：藏起選資料夾與「建立當日資料夾」，路徑直接顯示 監看記錄 / 115年12月監看紀錄 / 1151204。
+function refreshPhotoDestination(){
+ const root=projectInfo(currentProject).photoRoot,day=displayedDay();
+ $('browseDriveFolders').hidden=!!root;$('autoDailySubfolder').closest('label').hidden=!!root;
+ if(root)$('photoDrivePath').value=validDay(day)?fixedPhotoPath(root,day).join(' / '):root.name;
+}
 function refreshDailyFolderLabels(){
+ refreshPhotoDestination();
  const day=displayedDay(),name=validDay(day)?rocDayName(day):'';
  if($('dailyFolderName'))$('dailyFolderName').textContent=name?`（${name}）`:'';
  if($('standaloneWhereHint')){const known=readJson(dayFolderKey(day));$('standaloneWhereHint').textContent=known?`今天的照片資料夾：${known.name}`:'今天尚未上傳照片；將改用下方指定的資料夾，或母檔所在資料夾。';}
@@ -2483,7 +2490,7 @@ const FOLDER_TARGETS={
 // A Word file shared as a Drive link goes to the project's document folder, else its photo folder.
 function linkCloud(){
  const own=MONITORING_PANELS[projectInfo(currentProject).monitoringFormat]?.folder;
- const folderOf=t=>{try{return parseDriveId(FOLDER_TARGETS[t]().input?.value||'');}catch{return null;}};
+ const folderOf=t=>{if(t==='photos'&&projectInfo(currentProject).photoRoot)return projectInfo(currentProject).photoRoot.id;try{return parseDriveId(FOLDER_TARGETS[t]().input?.value||'');}catch{return null;}};
  const folderId=()=>[own,'photos'].filter(Boolean).map(folderOf).find(Boolean)||null;
  return {
   missing:()=>!folderId()?'folder':hasToken()?null:'login',
@@ -2706,7 +2713,7 @@ $('uploadPhotosToDrive')?.addEventListener('click',async()=>{
  if(uploadingPhotos||monitoringWorking)return;
  const statusEl=$('photoDriveStatus');
  let folderId=null;
- try{folderId=parseDriveId($('photoDriveFolder').value);}catch(e){if(statusEl)statusEl.textContent=e.message;return;}
+ if(!projectInfo(currentProject).photoRoot)try{folderId=parseDriveId($('photoDriveFolder').value);}catch(e){if(statusEl)statusEl.textContent=e.message;return;}
  const batchDay=displayedDay();
  const autoDaily=$('autoDailySubfolder').checked;
  const uploadList=photos.filter(p=>workDayOf(p)===batchDay&&(p.source==='camera'||p.source==='gallery')).map(p=>({photo:p,original:assets.find(a=>a.id===p.id)?.original}));
@@ -2716,7 +2723,12 @@ $('uploadPhotosToDrive')?.addEventListener('click',async()=>{
  try{
   await authorize();
   let targetFolderId=folderId,targetFolderName=$('photoDrivePath')?.value.split('/').pop().trim()||'照片資料夾';
-  if(autoDaily&&targetFolderId){
+  const root=projectInfo(currentProject).photoRoot;
+  if(root){
+   if(statusEl)statusEl.textContent=`正在檢查/建立 ${fixedPhotoPath(root,batchDay).join(' / ')}…`;
+   const dailyFolder=await ensureFixedDayFolder(root,batchDay);
+   targetFolderId=dailyFolder.id;targetFolderName=dailyFolder.name;
+  }else if(autoDaily&&targetFolderId){
    if(statusEl)statusEl.textContent=`正在檢查/建立工作日子資料夾 ${rocDayName(batchDay)}…`;
    const dailyFolder=await ensureDailyFolder(targetFolderId,batchDay);
    targetFolderId=dailyFolder.id;targetFolderName=dailyFolder.name;
