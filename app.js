@@ -23,7 +23,7 @@ const isNuke1=()=>projectInfo(currentProject).monitoringFormat==='nuke1';
 const projectSnapshot=s=>({...s,photos:s.photos.filter(p=>projectOf(p)===currentProject),groups:s.groups.filter(g=>projectOf(g)===currentProject)});
 import {compareGroups} from './ordering.js';
 import * as docsAppendInfo from './docs-append.js';
-import {authorize,hasToken,parseDriveId,uploadDayDoc,validateGoogleDocName,uploadOriginalPhoto,formatPhotoFileName,listSubfolders,listMonitoringDocuments,listSharedDrives,verifyFolder,createFolder,ensureDailyFolder,inspectMaster,appendMonitoringRecord,rocDayName,uploadFile,readSheet,appendSheetRows,updateSheet} from './drive.js';
+import {authorize,hasToken,parseDriveId,uploadDayDoc,validateGoogleDocName,uploadOriginalPhoto,formatPhotoFileName,listSubfolders,listMonitoringDocuments,listSharedDrives,verifyFolder,createFolder,ensureDailyFolder,inspectMaster,appendMonitoringRecord,rocDayName,uploadFile,readSheet,appendSheetRows,updateSheet,preloadGoogle} from './drive.js';
 import {SPECIMEN_KINDS,specimenRows,claimSpecimens,currentSeq,specimenNumber,rowsOfNumbers,specimenPhotoStem} from './specimen.js';
 import {preparePhotoGroups,photoTableDocx,tablePlan,monitoringDocx,monitoringRowLayout,exportJpeg} from './docx.js';
 import {
@@ -2122,6 +2122,7 @@ function renderSpecimenKinds(){
 }
 function renderSpecimen(){
  const info=projectInfo(currentProject);if(!info.specimenSheet)return;
+ preloadGoogle();
  const flow=readSpecimenFlow(),step=!flow?1:flow.step;
  $('specimenSheetLink').href=`https://docs.google.com/spreadsheets/d/${info.specimenSheet}/edit`;
  for(const n of [1,2,3]){const tag=$(`specimenStepTag${n}`);tag.classList.toggle('done',step==='done'||n<step);step===n?tag.setAttribute('aria-current','step'):tag.removeAttribute('aria-current');}
@@ -2148,12 +2149,14 @@ async function claimSpecimen(){
  const info=projectInfo(currentProject),recorder=$('specimenRecorder').value.trim(),kind=$('specimenKind').value.trim()||specimenForm.kind;
  if(!recorder){specimenSay('請填紀錄人。');$('specimenRecorder').focus();return;}
  specimenBusy=true;$('specimenClaim').disabled=true;
+ // 登入一定要在按下的當下開（不能等定位完）；定位同時進行。
+ const login=authorize(),located=locateOnce(navigator.geolocation);login.catch(()=>{});
  try{
-  specimenSay('正在取得目前位置…');
-  const {reading,problem}=await locateOnce(navigator.geolocation);
+  specimenSay('正在登入 Google 並取得目前位置…');
+  await login;
+  const {reading,problem}=await located;
   if(!reading&&!confirm(`沒有取得座標（${problem}），仍要取號嗎？`)){specimenSay('');return;}
   specimenSay('正在取號，寫進清冊…');
-  await authorize();
   const day=activeDay,token=crypto.randomUUID(),now=Date.now();
   const spot=reading?{source:'camera',projectId:currentProject,location:{...reading},buttonPressedAt:reading.readingAt}:null;
   const r=spot?areaReference(spot):null,area=r&&['within-reference','boundary'].includes(r.status)&&r.candidates.length?r.candidates.map(c=>c.name).join('／'):'';

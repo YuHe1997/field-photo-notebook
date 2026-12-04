@@ -55,6 +55,8 @@ async function authorizeFresh(promptMode='select_account'){
   try{client.requestAccessToken({prompt:promptMode});}catch(e){reject(new DriveError('auth',`無法開啟 Google 授權：${e.message}`));}
  });
 }
+// 先把 Google 登入元件載好：之後按鈕一按就能直接開登入視窗（等元件載入才開，手機會當成彈出視窗擋掉）。
+export function preloadGoogle(){return gis().then(()=>true,()=>false);}
 export function hasToken(){return !!token&&Date.now()<expiresAt-60000;}
 async function api(url,options={}){
  const access=await authorize();let response;
