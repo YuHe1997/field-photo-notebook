@@ -11,7 +11,7 @@ import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLay
 import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
-import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay} from './nanke-work-suggest.js';
+import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB} from './nanke-work-suggest.js';
 import {factHints,acceptHint} from './nanke-work-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
@@ -1910,8 +1910,20 @@ function workAreas(id){
  return [...votes].map(([name,weight])=>({name,weight}));
 }
 const workCaret=input=>input.selectionStart>=input.value.length?null:input.selectionStart;
+// 土質土色：本機各日草稿的土質土色優先，再來是土色片語庫（不混作業項目、不出五要素）。
+function strataRecords(){
+ const s=safeGetLocalStorage(),drafts=[];
+ try{for(let i=0;i<(s?.length??0);i++){const k=s.key(i),m=/^field-mon-form-(\d{4}-\d{2}-\d{2})$/.exec(k??'');if(!m)continue;try{const d=JSON.parse(s.getItem(k));if(typeof d?.strataDesc==='string')drafts.push([m[1],d.strataDesc]);}catch{}}}catch{}
+ // 每條開頭的「滯1北側開挖：」是作業項目，不當土色片語。
+ return drafts.sort((a,b)=>a[0].localeCompare(b[0])).map(([,text])=>({text:text.replace(/^([ \t]*[0-9０-９]+[.．]?[（(][0-9０-９]+[）)])[ \t]*[^：:\n]{1,30}[：:]/gm,'$1 ')}));
+}
 function renderWorkChips(id){
  const input=$(id),bar=$(id+'Chips');
+ if(id==='monStrata'){
+  const on=isNanke()&&document.activeElement===input,items=on?suggestWork({text:input.value,caret:workCaret(input),records:strataRecords(),db:STRATA_DB}):[];
+  bar.replaceChildren(...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptWorkChip(id,phrase))));
+  bar.hidden=!bar.children.length;bar.scrollLeft=0;return;
+ }
  const on=isNanke()&&document.activeElement===input,records=on?workRecords():[],caret=workCaret(input);
  // 這條還缺的要素（位置、範圍深度、土方去向、機具、方向）排在前面，樣式不同；再來是接龍建議。
  const areas=on?workAreas(id):[];
@@ -1936,7 +1948,7 @@ function acceptWorkChip(id,phrase){
  input.setSelectionRange(...(r.select??[r.caret,r.caret]));
  input.dispatchEvent(new Event('input',{bubbles:true}));
 }
-for(const id of ['monWorkScope','engineering']){
+for(const id of ['monWorkScope','engineering','monStrata']){
  const input=$(id);
  input.addEventListener('input',e=>{if(!e.isComposing)renderWorkChips(id);});
  input.addEventListener('compositionend',()=>renderWorkChips(id));

@@ -76,21 +76,25 @@ function byArea(items,scorer,own=[]){
  return [...out,...plain,...others];
 }
 
-const BANK=Object.freeze([...WORK_DB.clauses,...WORK_DB.seeds]);
-const KNOWN=new Set(BANK);
+// 土質土色用自己的片語庫（WORK_DB.strata），作業項目與工程描述用 WORK_DB。
+export const STRATA_DB=Object.freeze({clauses:[],seeds:WORK_DB.strata?.seeds??[],follows:WORK_DB.strata?.follows??{}});
+const knownSets=new WeakMap();
+const knownOf=db=>{if(!knownSets.has(db))knownSets.set(db,new Set([...db.clauses,...db.seeds]));return knownSets.get(db);};
 
-export function suggestWork({text='',caret=null,records=[],areas=[],limit=8}={}){
+export function suggestWork({text='',caret=null,records=[],areas=[],limit=8,db=WORK_DB}={}){
  if(!(limit>0))return [];
  const s=String(text??''),frag=workFragment(s,caret),own=ownPhrases(records);
  // Still filling a phrase's blanks (「滯洪池開挖80～__公分」): no suggestions until they are done.
  if(frag.text.includes(SLOT)||nextBlank(s,frag.end))return [];
- const known=t=>KNOWN.has(t)||own.includes(t),scorer=areaScorer(areas);
+ const KNOWN=knownOf(db),known=t=>KNOWN.has(t)||own.includes(t),scorer=areaScorer(areas);
  const fragNorm=normalizeWork(frag.text);
  // Professional wording (施工綱要規範、計畫書) before the reports' own wording; this project's saved texts before both.
- const lists=[own,WORK_DB.seeds,WORK_DB.clauses];
+ const lists=[own,db.seeds,db.clauses];
  const seen=new Set(),result=[];
  const push=(t,label)=>{if(!t||seen.has(t)||t===frag.text||t===fragNorm)return false;seen.add(t);result.push(label&&label!==t?{text:t,label}:{text:t});return result.length>=limit;};
- if(frag.text&&!known(fragNorm)){
+ // 片語本身含「、」（「黃褐色混灰色黏土、砂土」）：游標前剛好是整句已知片語時，當作已完成、給下一步。
+ const head=s.slice(0,frag.end),whole=frag.text&&s.slice(frag.start-1,frag.start)==='、'?[...own,...db.seeds,...db.clauses].find(p=>p.includes('、')&&head.endsWith(p)):null;
+ if(frag.text&&!whole&&!known(fragNorm)){
   const starts=[],has=[];
   for(const list of lists)for(const p of list){if(p.startsWith(frag.text))starts.push(p);else if(p.includes(frag.text))has.push(p);}
   for(const p of byArea(starts,scorer,own))if(push(p))return result;
@@ -99,12 +103,12 @@ export function suggestWork({text='',caret=null,records=[],areas=[],limit=8}={})
   for(const p of byArea(has,scorer,own))if(push(p))return result;
   return result;
  }
- const before=workClauses(s.slice(0,frag.text?frag.end:frag.start)),prev=before.at(-1),used=new Set(workClauses(s));
+ const before=workClauses(s.slice(0,frag.text?frag.end:frag.start)),prev=whole??before.at(-1),used=new Set([...workClauses(s),...(whole?[whole]:[])]);
  // 「滯洪池開挖__～__公分」 with no chain of its own continues like the known item it starts with (「滯洪池開挖」).
- const base=prev&&!WORK_DB.follows[prev]?Object.keys(WORK_DB.follows).filter(k=>k.length>=3&&prev.startsWith(k)).sort((a,b)=>b.length-a.length)[0]:null;
+ const base=prev&&!db.follows[prev]?Object.keys(db.follows).filter(k=>k.length>=3&&prev.startsWith(k)).sort((a,b)=>b.length-a.length)[0]:null;
  // A new line starts with the contractors; otherwise professional items before the reports' wording.
- const contractors=WORK_DB.clauses.filter(isContractor),rest=[...WORK_DB.seeds,...WORK_DB.clauses];
- const candidates=prev?byArea([...ownFollows(records,prev),...(WORK_DB.follows[prev]??[]),...(base?WORK_DB.follows[base]:[]),...own,...rest],scorer,own):[...byArea(own,scorer,own),...contractors,...byArea(rest,scorer,own)];
+ const contractors=db.clauses.filter(isContractor),rest=[...db.seeds,...db.clauses];
+ const candidates=prev?byArea([...ownFollows(records,prev),...(db.follows[prev]??[]),...(base?db.follows[base]:[]),...own,...rest],scorer,own):[...byArea(own,scorer,own),...contractors,...byArea(rest,scorer,own)];
  for(const c of candidates){if(used.has(c)||prev&&isContractor(c)&&!isContractor(prev))continue;if(push(c))break;}
  return result;
 }

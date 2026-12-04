@@ -288,7 +288,15 @@ export function parseStrataEntries(text) {
  * - Reclaims unmatched items if key is re-added.
  * - Keeps legacy unstructured paragraphs intact without guessing.
  */
-export function synchronizeStrataColumn(currentText, activeKeys) {
+// 土質土色每條的開頭（嘉科月報寫法「1.(1)農場滯洪池池底西側地梁下挖：土色土質…」）：取作業項目第一個子句、去掉數字量測，最多 24 字。
+export function strataLabel(lineText) {
+  const first = String(lineText ?? '').split(/[，,。；;]/)[0].replace(/[（(]座標[^）)]*[）)]/g, '').replace(/約?[0-9０-９.．~～\-－至到]+\s*(?:公分|公尺|cm|m)/g, '').replace(/^進行/, '').trim();
+  return first.length > 24 ? first.slice(0, 24) : first;
+}
+const LABEL_ONLY = /^[ \t]*[^：:\n]{1,30}[：:][ \t]*$/;
+
+export function synchronizeStrataColumn(currentText, activeKeys, labels = null) {
+  const stub = key => labels?.get(key) ? `${key} ${labels.get(key)}：` : `${key} `;
   const rawText = typeof currentText === 'string' ? currentText : '';
   // Parent headings organize work only; observations map to children, never to 1. / 2.
   const validActiveKeys = Array.isArray(activeKeys) ? activeKeys.filter(k => /^\d+\.\(\d+\)$/.test(k)) : [];
@@ -296,7 +304,7 @@ export function synchronizeStrataColumn(currentText, activeKeys) {
   // If strata field is completely empty:
   if (!rawText.trim()) {
     if (validActiveKeys.length > 0) {
-      const text = validActiveKeys.map(k => `${k} `).join('\n');
+      const text = validActiveKeys.map(stub).join('\n');
       return {
         text,
         changed: true,
@@ -383,11 +391,13 @@ export function synchronizeStrataColumn(currentText, activeKeys) {
     if (existingMap.has(key)) {
       const entries = existingMap.get(key);
       for (const entry of entries) {
-        outputBlocks.push(formatEntry(entry, key, false));
+        // 空白的舊編號（「1.(1) 」）補上這條的開頭；有寫任何字就不動。
+        if (labels?.get(key) && entries.length === 1 && entry.lines.length === 1 && !(entry.lines[0] ?? '').trim()) outputBlocks.push(stub(key));
+        else outputBlocks.push(formatEntry(entry, key, false));
       }
     } else {
-      // Auto-add EMPTY keyed stub only! NEVER infer soil observations!
-      outputBlocks.push(`${key} `);
+      // Auto-add a keyed stub (with the item's label when given) only! NEVER infer soil observations!
+      outputBlocks.push(stub(key));
       stubsAddedCount++;
     }
   }
@@ -400,6 +410,9 @@ export function synchronizeStrataColumn(currentText, activeKeys) {
           // Old observations are not empty stubs: retain without claiming a child assignment.
           retainedParents++;
           outputBlocks.push(formatEntry(entry, key, false));
+        } else if (labels && entry.lines.length === 1 && (!(entry.lines[0] ?? '').trim() || LABEL_ONLY.test(entry.lines[0]))) {
+          // 作業項目刪掉後，只有開頭、還沒寫土色的編號不算觀察紀錄，直接拿掉。
+          continue;
         } else {
           unmatchedCount++;
           outputBlocks.push(formatEntry(entry, key, true));
@@ -454,7 +467,8 @@ export function synchronizeBothStrata(workScopeText, strataSummaryText, strataDe
 
   const childKeys = parsedScope.items.filter(item => item.childNum !== null).map(item => item.key);
   const resSummary = synchronizeStrataColumn(strataSummaryText, childKeys);
-  const resDesc = synchronizeStrataColumn(strataDescText, childKeys);
+  const labels = new Map(parsedScope.items.filter(item => item.childNum !== null).map(item => [item.key, strataLabel(item.lineText)]).filter(([, label]) => label));
+  const resDesc = synchronizeStrataColumn(strataDescText, childKeys, labels);
 
   const warnings = [];
   const hasUnstructuredScope = typeof workScopeText === 'string' && workScopeText.trim().length > 0 && parsedScope.items.length === 0;
