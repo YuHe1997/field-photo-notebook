@@ -12,7 +12,7 @@ import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
 import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,STRATA_SUMMARY_DB} from './nanke-work-suggest.js';
-import {factHints,acceptHint} from './nanke-work-facts.js';
+import {factChecklist,acceptHint} from './nanke-work-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
@@ -1923,6 +1923,7 @@ function strataKeyAt(text,caret){
  const s=String(text??''),start=s.lastIndexOf('\n',Math.max(0,caret-1))+1,m=s.slice(start).match(/^[ \t]*([0-9０-９]+)[ \t]*[.．]?[ \t]*[（(]([0-9０-９]+)[）)]/);
  return m?`${Number(normalizeFullwidth(m[1]))}.(${Number(normalizeFullwidth(m[2]))})`:null;
 }
+let factPick=null;
 function renderWorkChips(id){
  const input=$(id),bar=$(id+'Chips');
  if(id==='monStrata'||id==='monStrataSummary'){
@@ -1938,8 +1939,19 @@ function renderWorkChips(id){
  const on=isNanke()&&document.activeElement===input,records=on?workRecords():[],caret=workCaret(input);
  // 這條還缺的要素（位置、範圍深度、土方去向、機具、方向）排在前面，樣式不同；再來是接龍建議。
  const areas=on?workAreas(id):[];
- // 有要素提示時接龍只留 3 個，整排不必橫滑太遠。
- const hints=on?factHints({text:input.value,caret,records,areas}):[],items=on?suggestWork({text:input.value,caret,records,areas,limit:hints.length?3:8,lineType:id==='engineering'?'child':null}):[];
+ // 五要素常駐清單（這一條 ✓／✗）；點了 ✗ 的要素，建議列換成那個要素的寫法。
+ const list=on?factChecklist({text:input.value,caret,records,areas}):null,facts=$(id+'Facts');
+ if(on){
+  if(factPick?.id===id&&!list?.items.some(i=>i.key===factPick.key&&!i.have))factPick=null;
+  facts.replaceChildren(...(list?.items??[]).map(({key,have})=>{
+   if(have){const t=text('span',key+' ✓');t.className='fact';return t;}
+   const b=text('button',key+' ✗');b.type='button';b.className='fact';b.setAttribute('aria-pressed',String(factPick?.id===id&&factPick.key===key));
+   b.addEventListener('pointerdown',e=>e.preventDefault());b.addEventListener('mousedown',e=>e.preventDefault());
+   b.onclick=()=>{factPick=factPick?.id===id&&factPick.key===key?null:{id,key};if(document.activeElement!==input)input.focus({preventScroll:true});renderWorkChips(id);};
+   return b;}));
+  facts.hidden=!list;
+ }
+ const hints=on&&list&&factPick?.id===id?list.options(factPick.key):[],items=on&&!hints.length?suggestWork({text:input.value,caret,records,areas,lineType:id==='engineering'?'child':null}):[];
  const hintChips=hints.map(h=>{const b=makeSuggestChip(h.label,()=>acceptWorkHint(id,h));b.classList.add('work-hint');return b;});
  bar.replaceChildren(...hintChips,...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptWorkChip(id,phrase))));
  bar.hidden=!bar.children.length;bar.scrollLeft=0;
@@ -1963,7 +1975,7 @@ function acceptWorkChip(id,phrase){
 }
 for(const id of ['monWorkScope','engineering','monStrata','monStrataSummary']){
  const input=$(id);
- input.addEventListener('input',e=>{if(!e.isComposing)renderWorkChips(id);});
+ input.addEventListener('input',e=>{if(e.isComposing)return;if(factPick?.id===id)factPick=null;renderWorkChips(id);});
  input.addEventListener('compositionend',()=>renderWorkChips(id));
  for(const type of ['click','keyup','focus'])input.addEventListener(type,e=>{if(!e.isComposing)renderWorkChips(id);});
  input.addEventListener('blur',()=>{$(id+'Chips').hidden=true;});

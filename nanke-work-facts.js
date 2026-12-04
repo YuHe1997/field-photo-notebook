@@ -20,6 +20,8 @@ const EARTHWORK=/挖|整地|推平|填|溝|鑽孔|基礎|降挖|剝除|掘除|�
 const MACHINE_WORK=/挖|整地|推平|填|溝|鑽孔|降挖|剝除|掘除|整平|鋪整|夯實|滾壓|運土|灑水|打設|吊放/;
 // 往一個方向推進的開挖：才問方向（整地不問）。
 const ADVANCING=/開挖|下挖|降挖|挖掘|推進/;
+// 判斷工作類型前先拿掉機具名稱：「挖土機吊放」不是開挖。
+const work=c=>c.replace(/挖土機|怪手|推土機|堆土機|壓路機|運土車|土車/g,'');
 const OPTIONS=Object.freeze({
  // 嘉科月報寫法：寫出幾台什麼機具（八成以上的條目都有），範圍寫東西向、南北向、深度。
  機具:['由一台挖土機施作','由兩台挖土機施作','由一台推土機推平','由一台壓路機壓實','由土車將土方載運'],
@@ -59,16 +61,32 @@ export function factHints({text='',caret=null,records=[],areas=[],perFact=2,limi
  if(frag.text&&frag.text.length<4)return [];
  const have=new Set(factsIn(item.content)),out=[];
  // 主管最在意的先：位置 → 多大多深 → 土方去哪 → 機具 → 方向。最多 limit 個，避免一長串。
- const c=item.content,earth=EARTHWORK.test(c);
- const wanted=['位置',...(earth?['範圍深度','土方去向']:[]),...(MACHINE_WORK.test(c)?['機具']:[]),...(ADVANCING.test(c)?['方向']:[])];
+ const c=item.content,w=work(c),earth=EARTHWORK.test(w);
+ const wanted=['位置',...(earth?['範圍深度','土方去向']:[]),...(MACHINE_WORK.test(w)?['機具']:[]),...(ADVANCING.test(w)?['方向']:[])];
  // 整地類（沒有挖）先建議「表土推平未下挖」；開挖類先建議下挖深度。
  // 位置：照片所在區域優先（依權重），再補本案最常寫的位置。
  const places=()=>[...new Set([...(areas??[]).filter(a=>a?.name&&a.weight>0).sort((a,b)=>b.weight-a.weight).map(a=>a.name.length===1?'「'+a.name+'」':quoteAreas(a.name)),...topPlaces(records)])].slice(0,3);
- const options=key=>key==='位置'?places():key==='範圍深度'&&!/挖|溝|鑽孔/.test(c)?['表土推平未下挖','範圍東西向約__公尺、南北向約__公尺']:OPTIONS[key];
+ const options=key=>key==='位置'?places():key==='範圍深度'&&!/挖|溝|鑽孔/.test(work(c))?['表土推平未下挖','範圍東西向約__公尺、南北向約__公尺']:OPTIONS[key];
  // 先輪一遍各要素的第一個選項，再輪第二個：五個按鈕盡量涵蓋不同要素。
  const missing=wanted.filter(k=>!have.has(k));
  for(let i=0;i<perFact;i++)for(const key of missing){const t=options(key)[i];if(t)out.push({text:t,label:'補'+key+'：'+t,fact:key});}
  return out.slice(0,limit);
+}
+
+// 常駐清單（老闆 12-04「加常駐清單」）：游標所在這一條，該交代的要素逐項打勾或打叉，已寫到的要素就算不在清單也列出 ✓。
+// 回傳 null＝不顯示（空行、主項目／承包商那行）。options：點 ✗ 時這個要素可選的寫法（全部，不限 2 個）。
+export function factChecklist({text='',caret=null,records=[],areas=[]}={}){
+ const s=String(text??''),item=itemAt(s,caret);
+ if(lineKind(s,item.pos)==='main')return null;
+ const c=item.content;
+ if(c.replace(/[。，,]/g,'').length<2||isContractor(c.replace(/[：:。]$/,'')))return null;
+ const have=new Set(factsIn(c)),w=work(c),earth=EARTHWORK.test(w);
+ const wanted=['位置',...(earth?['範圍深度','土方去向']:[]),...(MACHINE_WORK.test(w)?['機具']:[]),...(ADVANCING.test(w)?['方向']:[])];
+ const keys=FACTS.map(f=>f.key).filter(k=>wanted.includes(k)||have.has(k));
+ const order=['位置','範圍深度','土方去向','機具','方向'];
+ const places=()=>[...new Set([...(areas??[]).filter(a=>a?.name&&a.weight>0).sort((a,b)=>b.weight-a.weight).map(a=>a.name.length===1?'「'+a.name+'」':quoteAreas(a.name)),...topPlaces(records,5)])].slice(0,5);
+ const options=key=>(key==='位置'?places():key==='範圍深度'&&!/挖|溝|鑽孔/.test(work(c))?['表土推平未下挖','範圍東西向約__公尺、南北向約__公尺']:OPTIONS[key]).map(t=>({text:t,label:t,fact:key}));
+ return {items:order.filter(k=>keys.includes(k)).map(key=>({key,have:have.has(key)})),options};
 }
 
 // 補上一個要素：位置放在這條開頭；其餘接在這條最後（句尾「。」移到最後）。select = 第一個空格。

@@ -1023,3 +1023,8 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .munsell-chip[aria-pressed="true"] { outline: 3px solid var(--clay) !important; outline-offset: 2px; }
 .work-chips { margin: 6px 0 2px; }
 .work-hint { border-style: dashed !important; background: #fff8ec !important; }
+/* 五要素常駐清單：這一條已寫到 ✓、還缺 ✗（點了下面出現可選寫法） */
+.fact-checklist { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+.fact-checklist .fact { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 4px 10px; border-radius: 999px; font-size: 14px; font-weight: 650; border: 1px solid #b8c7be; background: #eef4f0; color: #164c43; }
+.fact-checklist button.fact { border-style: dashed; border-color: #c07a3f; background: #fff8ec; color: #793b10; cursor: pointer; }
+.fact-checklist button.fact[aria-pressed="true"] { border-style: solid; background: #f6dfc5; }
