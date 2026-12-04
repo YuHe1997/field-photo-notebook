@@ -67,7 +67,8 @@ export function suggestWork({text='',caret=null,records=[],limit=8}={}){
   const starts=[],has=[];
   for(const list of lists)for(const p of list){if(p.startsWith(frag.text))starts.push(p);else if(p.includes(frag.text))has.push(p);}
   for(const p of starts)if(push(p))return result;
-  for(const [suffix,cont] of suffixContinuations(frag.text,lists))if(/[^0-9０-９.．~～\-_ ]/.test(suffix)&&push(frag.text.slice(0,frag.text.length-suffix.length)+cont,cont))return result;
+  // Borrow only on two or more characters (one character, 「地」, pulls in 「地面作業」), and never across a direction: 「北基地」 must not take 「…基地排水銜接蔗埕排水0支線」 from 南基地.
+  for(const [suffix,cont] of suffixContinuations(frag.text,lists))if(suffix.length>=2&&/[^0-9０-９.．~～\-_ ]/.test(suffix)&&!/[東西南北]/.test(frag.text.at(-suffix.length-1)??'')&&push(frag.text.slice(0,frag.text.length-suffix.length)+cont,cont))return result;
   for(const p of has)if(push(p))return result;
   return result;
  }
