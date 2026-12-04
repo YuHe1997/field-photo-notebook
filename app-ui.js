@@ -8,12 +8,7 @@ const edits=[
  ["   nameSpan.style.cssText='font-weight:500;overflow-wrap:anywhere';\n",""],
  ["   btn.style.cssText='min-height:36px;padding:4px 8px;font-size:0.85rem';\n",""],
  ["import {AREA_DATA} from './area-data.js';\n","import {AREA_DATA} from './area-data.js';\nimport {initFormFit} from './form-fit.js';\n"],
- ["const $=id=>document.getElementById(id);\n","const $=id=>document.getElementById(id);\ninitFormFit();\n"],
- ["$('viewPhotoCoordinates').onclick=async()=>{","const openCoordinateAlbum=async(sourceId='monWorkScope')=>{"],
- ["const ta=$('monWorkScope');coordinateReturn={day:context.day,","const ta=$(sourceId);coordinateReturn={id:sourceId,day:context.day,"],
- ["$('closeCoordinateAlbum').onclick=()=>closeCoordinateAlbum();","$('viewPhotoCoordinates').onclick=()=>openCoordinateAlbum('monWorkScope');\n$('viewPhotoCoordinatesStrata').onclick=()=>openCoordinateAlbum('monStrata');\n$('closeCoordinateAlbum').onclick=()=>closeCoordinateAlbum();"],
- ["for(const id of ['viewPhotoCoordinates',","for(const id of ['viewPhotoCoordinates','viewPhotoCoordinatesStrata',"],
- ["const ta=$('monWorkScope');suppressScopeOffer=true;try{ta.focus({preventScroll:true})","const ta=$(back.id||'monWorkScope');suppressScopeOffer=true;try{ta.focus({preventScroll:true})"]
+ ["const $=id=>document.getElementById(id);\n","const $=id=>document.getElementById(id);\ninitFormFit();\n"]
 ];
 for(const [from,to] of edits){if(!src.includes(from))throw Error('UI patch failed: '+from.slice(0,48));src=src.replace(from,()=>to);}
 src=src.replace(/from '\.\/([\w-]+\.js)'/g,(_,file)=>`from '${here}${file}'`);

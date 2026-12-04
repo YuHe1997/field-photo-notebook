@@ -12,7 +12,7 @@ import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
 import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,STRATA_SUMMARY_DB} from './nanke-work-suggest.js';
-import {factChecklist,acceptHint} from './nanke-work-facts.js';
+import {factChecklist,acceptHint,insertCoordinates} from './nanke-work-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
@@ -1940,13 +1940,15 @@ function renderWorkChips(id){
  // 這條還缺的要素（位置、範圍深度、土方去向、機具、方向）排在前面，樣式不同；再來是接龍建議。
  const areas=on?workAreas(id):[];
  // 五要素常駐清單（這一條 ✓／✗）；點了 ✗ 的要素，建議列換成那個要素的寫法。
- const list=on?factChecklist({text:input.value,caret,records,areas}):null,facts=$(id+'Facts');
+ const list=on?factChecklist({text:input.value,caret,records,areas,coordinates:id==='monWorkScope'}):null,facts=$(id+'Facts');
  if(on){
   if(factPick?.id===id&&!list?.items.some(i=>i.key===factPick.key&&!i.have))factPick=null;
   facts.replaceChildren(...(list?.items??[]).map(({key,have})=>{
    if(have){const t=text('span',key+' ✓');t.className='fact';return t;}
    const b=text('button',key+' ✗');b.type='button';b.className='fact';b.setAttribute('aria-pressed',String(factPick?.id===id&&factPick.key===key));
    b.addEventListener('pointerdown',e=>e.preventDefault());b.addEventListener('mousedown',e=>e.preventDefault());
+   // 座標 ✗：直接開照片（紀錄集），點一張就把座標貼進這條。
+   if(key==='座標'){b.onclick=()=>openCoordinateAlbum({pick:true});return b;}
    b.onclick=()=>{factPick=factPick?.id===id&&factPick.key===key?null:{id,key};if(document.activeElement!==input)input.focus({preventScroll:true});renderWorkChips(id);};
    return b;}));
   facts.hidden=!list;
@@ -2074,7 +2076,7 @@ function closeCoordinateAlbum(restore=true){
  const back=coordinateReturn;coordinateReturn=null;coordinateAlbum=null;coordinateAlbumGeneration++;
  const dialog=$('coordinateAlbumDialog');if(dialog?.open)dialog.close();
  releaseImages('reference');$('coordinateAlbumList')?.replaceChildren();$('coordinateAlbumPhoto')?.replaceChildren();$('coordinateAlbumInfo')?.replaceChildren();
- if(restore&&back&&!dayTransitioning&&back.day===displayedDay()&&!$('monitoring').hidden){const ta=$('monWorkScope');suppressScopeOffer=true;try{ta.focus({preventScroll:true});if(ta.value===back.value){ta.setSelectionRange(back.start,back.end,back.direction);ta.scrollTop=back.scrollTop;}}finally{suppressScopeOffer=false;}window.scrollTo(back.x,back.y);}
+ if(restore&&back&&!dayTransitioning&&back.day===displayedDay()&&!$('monitoring').hidden){const ta=$(back.id||'monWorkScope');suppressScopeOffer=true;try{ta.focus({preventScroll:true});if(ta.value===back.value){ta.setSelectionRange(back.start,back.end,back.direction);ta.scrollTop=back.scrollTop;}}finally{suppressScopeOffer=false;}window.scrollTo(back.x,back.y);}
 }
 function coordinateAlbumEntries(snapshot,day,mode){
  const dayPhotos=snapshot.photos.filter(p=>(validDay(p.workDay)||Number.isFinite(p.buttonPressedAt??p.capturedAt??p.importedAt??p.createdAt))&&workDayOf(p)===day),byId=new Map(dayPhotos.map(p=>[p.id,p]));
@@ -2088,7 +2090,7 @@ function renderCoordinateAlbum(index=-1){
  $('coordinatePending').setAttribute('aria-pressed',state.mode==='pending');$('coordinateGroups').setAttribute('aria-pressed',state.mode==='groups');
  if(index<0){
   if(!state.entries.length){$('coordinateAlbumStatus').textContent=state.mode==='pending'?'本工作日沒有待整理照片':'本工作日沒有紀錄集照片';return;}
-  for(const [i,entry] of state.entries.entries()){const button=text('button','');button.type='button';button.className='coordinate-thumbnail';button.append(photoImage(entry.photo.id,'reference',state.snapshot),text('strong',photoLabel(entry.photo)),text('small',entry.source));if(entry.engineering){const note=text('small',entry.engineering);note.className='coordinate-source-note';button.append(note);}button.onclick=()=>{state.listScroll=$('coordinateAlbumList').scrollTop;renderCoordinateAlbum(i);$('coordinateAlbumValue').focus({preventScroll:true});};$('coordinateAlbumList').append(button);}
+  for(const [i,entry] of state.entries.entries()){const button=text('button','');button.type='button';button.className='coordinate-thumbnail';button.append(photoImage(entry.photo.id,'reference',state.snapshot),text('strong',photoLabel(entry.photo)),text('small',entry.source));if(entry.engineering){const note=text('small',entry.engineering);note.className='coordinate-source-note';button.append(note);}button.onclick=()=>{if(state.pick){pickCoordinates(entry);return;}state.listScroll=$('coordinateAlbumList').scrollTop;renderCoordinateAlbum(i);$('coordinateAlbumValue').focus({preventScroll:true});};$('coordinateAlbumList').append(button);}
   $('coordinateAlbumList').scrollTop=state.listScroll||0;return;
  }
  const entry=state.entries[index];if(!entry){renderCoordinateAlbum();return;}
@@ -2099,14 +2101,30 @@ function renderCoordinateAlbum(index=-1){
  const coordinates=compactCoordinates(entry.photo.location);$('coordinateAlbumValue').value=coordinates;$('copyPhotoCoordinates').disabled=coordinates==='座標未取得';
  const info=photoInfo(entry.photo);info.querySelector(':scope > p:nth-child(2)')?.remove();$('coordinateAlbumInfo').append(info);$('coordinatePrevious').disabled=index===0;$('coordinateNext').disabled=index===state.entries.length-1;
 }
-$('viewPhotoCoordinates').onclick=async()=>{
+$('viewPhotoCoordinates').onclick=()=>openCoordinateAlbum();
+$('viewPhotoCoordinatesStrata').onclick=()=>openCoordinateAlbum({source:'monStrata'});
+// pick：從五要素「座標 ✗」進來，先開紀錄集，點一張照片就把「（緯度,經度）」貼到這條最後並回到作業項目。
+async function openCoordinateAlbum({source='monWorkScope',pick=false}={}){
  const context=phraseContext('monitoring');if(!context||$('coordinateAlbumDialog').open)return;
- const ta=$('monWorkScope');coordinateReturn={day:context.day,value:ta.value,start:ta.selectionStart,end:ta.selectionEnd,direction:ta.selectionDirection,scrollTop:ta.scrollTop,x:window.scrollX,y:window.scrollY};
- const generation=++coordinateAlbumGeneration;coordinateAlbum={snapshot:null,day:context.day,mode:'pending',entries:[],index:-1};
+ const ta=$(source);coordinateReturn={id:source,day:context.day,value:ta.value,start:ta.selectionStart,end:ta.selectionEnd,direction:ta.selectionDirection,scrollTop:ta.scrollTop,x:window.scrollX,y:window.scrollY};
+ const generation=++coordinateAlbumGeneration;coordinateAlbum={snapshot:null,day:context.day,mode:pick?'groups':'pending',entries:[],index:-1,pick};
  $('coordinateAlbumDay').textContent=`工作日：${context.day}`;$('coordinateAlbumStatus').textContent='讀取中…';$('coordinateAlbumDetail').hidden=true;$('coordinateAlbumList').hidden=false;$('coordinateAlbumDialog').showModal();
- try{const snapshot=projectSnapshot(await db.snapshot());if(generation!==coordinateAlbumGeneration)return;if(context.key!==phraseContext('monitoring')?.key){closeCoordinateAlbum(false);return;}coordinateAlbum.snapshot=snapshot;coordinateAlbum.entries=coordinateAlbumEntries(snapshot,context.day,'pending');renderCoordinateAlbum();}
+ try{const snapshot=projectSnapshot(await db.snapshot());if(generation!==coordinateAlbumGeneration)return;if(context.key!==phraseContext('monitoring')?.key){closeCoordinateAlbum(false);return;}coordinateAlbum.snapshot=snapshot;coordinateAlbum.entries=coordinateAlbumEntries(snapshot,context.day,coordinateAlbum.mode);
+  // 紀錄集沒有照片時改看待整理照片。
+  if(pick&&!coordinateAlbum.entries.length){coordinateAlbum.mode='pending';coordinateAlbum.entries=coordinateAlbumEntries(snapshot,context.day,'pending');}
+  renderCoordinateAlbum();if(pick&&coordinateAlbum.entries.length)$('coordinateAlbumStatus').textContent='點一張照片，座標會貼到這條最後';}
  catch(e){if(generation===coordinateAlbumGeneration)$('coordinateAlbumStatus').textContent='無法讀取照片：'+e.message;}
-};
+}
+function pickCoordinates(entry){
+ const coords=compactCoordinates(entry.photo.location);
+ if(coords==='座標未取得'){$('coordinateAlbumStatus').textContent=`${photoLabel(entry.photo)} 沒有座標，請換一張`;return;}
+ const back=coordinateReturn,ta=$(back?.id||'monWorkScope');
+ if(!back||back.day!==displayedDay()||ta.value!==back.value){closeCoordinateAlbum(false);say('作業項目已變更，未貼上座標。');return;}
+ const r=insertCoordinates(ta.value,back.start,coords);
+ coordinateReturn=null;closeCoordinateAlbum(false);
+ ta.value=r.text;ta.focus({preventScroll:true});ta.setSelectionRange(r.caret,r.caret);window.scrollTo(back.x,back.y);
+ ta.dispatchEvent(new Event('input',{bubbles:true}));say(`已貼上 ${photoLabel(entry.photo)} 的座標`);
+}
 $('closeCoordinateAlbum').onclick=()=>closeCoordinateAlbum();
 $('coordinateAlbumDialog').addEventListener('cancel',e=>{e.preventDefault();closeCoordinateAlbum();});
 $('coordinateAlbumDialog').addEventListener('close',()=>{if(!$('coordinateAlbumDialog').open&&coordinateReturn)closeCoordinateAlbum();});
@@ -2306,7 +2324,7 @@ function showDailySource(sourceId){
 function monitoringControls(){
  const busy=monitoringWorking||uploadingPhotos||dayTransitioning;
  for(const id of [...Object.values(MON_FIELDS),'addMainItem','addChildItem','clearWorkScope','syncStrata','monRetrySave','monOverwriteConflict','monOverwriteCorrupt'])$(id).disabled=dayTransitioning;
- for(const id of ['viewPhotoCoordinates','exportMonDocx','uploadDrive','uploadPhotosToDrive','browseMonitoringDriveFolders','browseDriveFolders','driveFolder','photoDriveFolder','monitoringAutoDailySubfolder','autoDailySubfolder','connectDrive','switchGoogleAccount','masterDocUrl','masterTab','checkMaster','photoAlsoDoc','fillMonTemplate','restoreMonTemplate','loginMonthMaster','browseMasterDocuments'])$(id).disabled=busy;
+ for(const id of ['viewPhotoCoordinates','viewPhotoCoordinatesStrata','exportMonDocx','uploadDrive','uploadPhotosToDrive','browseMonitoringDriveFolders','browseDriveFolders','driveFolder','photoDriveFolder','monitoringAutoDailySubfolder','autoDailySubfolder','connectDrive','switchGoogleAccount','masterDocUrl','masterTab','checkMaster','photoAlsoDoc','fillMonTemplate','restoreMonTemplate','loginMonthMaster','browseMasterDocuments'])$(id).disabled=busy;
  refreshStandaloneOptions();refreshPrevLocal();
  $('fillMonTemplate').disabled=busy||!masterReady();$('fillDisabledReason').hidden=masterReady();$('finishMasterSetup').disabled=busy||!masterReady();refreshMasterSelection();
  $('appendMaster').disabled=busy||!masterReady()||!validDay(displayedDay())||displayedDay()!==$('workDay').value;$('openMaster').disabled=busy||!checkedMaster;

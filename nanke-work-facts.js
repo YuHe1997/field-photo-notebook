@@ -75,7 +75,16 @@ export function factHints({text='',caret=null,records=[],areas=[],perFact=2,limi
 
 // 常駐清單（老闆 12-04「加常駐清單」）：游標所在這一條，該交代的要素逐項打勾或打叉，已寫到的要素就算不在清單也列出 ✓。
 // 回傳 null＝不顯示（空行、主項目／承包商那行）。options：點 ✗ 時這個要素可選的寫法（全部，不限 2 個）。
-export function factChecklist({text='',caret=null,records=[],areas=[]}={}){
+// 第 6 項「座標」（老闆 12-04）：作業項目幾乎每條最後都附照片座標「（23.47,120.30）」。
+const HAS_COORD=/[（(][^（()）]*?[0-9]{2}\.[0-9]{3,}[^（()）]*?[0-9]{3}\.[0-9]{2,}[^（()）]*?[）)]|座標/;
+// 把座標「（緯度,經度）」接在游標這條最後（句尾「。」移到最後）。
+export function insertCoordinates(text,caret,coords){
+ const s=String(text??''),item=itemAt(s,caret),line=s.slice(item.contentStart,item.end).replace(/\s+$/,''),period=/[。.]$/.test(line);
+ const core=period?line.slice(0,-1):line,added=`（${coords}）`+(period?'。':'');
+ const next=s.slice(0,item.contentStart)+core+added+s.slice(item.end);
+ return {text:next,caret:item.contentStart+core.length+added.length};
+}
+export function factChecklist({text='',caret=null,records=[],areas=[],coordinates=false}={}){
  const s=String(text??''),item=itemAt(s,caret);
  if(lineKind(s,item.pos)==='main')return null;
  const c=item.content;
@@ -86,7 +95,9 @@ export function factChecklist({text='',caret=null,records=[],areas=[]}={}){
  const order=['位置','範圍深度','土方去向','機具','方向'];
  const places=()=>[...new Set([...(areas??[]).filter(a=>a?.name&&a.weight>0).sort((a,b)=>b.weight-a.weight).map(a=>a.name.length===1?'「'+a.name+'」':quoteAreas(a.name)),...topPlaces(records,5)])].slice(0,5);
  const options=key=>(key==='位置'?places():key==='範圍深度'&&!/挖|溝|鑽孔/.test(work(c))?['表土推平未下挖','範圍東西向約__公尺、南北向約__公尺']:OPTIONS[key]).map(t=>({text:t,label:t,fact:key}));
- return {items:order.filter(k=>keys.includes(k)).map(key=>({key,have:have.has(key)})),options};
+ const items=order.filter(k=>keys.includes(k)).map(key=>({key,have:have.has(key)}));
+ if(coordinates)items.push({key:'座標',have:HAS_COORD.test(c)});
+ return {items,options};
 }
 
 // 補上一個要素：位置放在這條開頭；其餘接在這條最後（句尾「。」移到最後）。select = 第一個空格。

@@ -290,7 +290,7 @@ export function parseStrataEntries(text) {
  */
 // 土質土色每條的開頭（嘉科月報寫法「1.(1)農場滯洪池池底西側地梁下挖：土色土質…」）：取作業項目第一個子句、去掉數字量測，最多 24 字。
 export function strataLabel(lineText) {
-  const first = String(lineText ?? '').split(/[，,。；;]/)[0].replace(/[（(]座標[^）)]*[）)]/g, '').replace(/約?[0-9０-９.．~～\-－至到]+\s*(?:公分|公尺|cm|m)/g, '').replace(/^進行/, '').trim();
+  const first = String(lineText ?? '').replace(/[（(][^（()）]*[0-9]{2}\.[0-9]{2,}[^（()）]*[）)]/g, '').split(/[，,。；;]/)[0].replace(/約?[0-9０-９.．~～\-－至到]+\s*(?:公分|公尺|cm|m)/g, '').replace(/^進行/, '').trim();
   return first.length > 24 ? first.slice(0, 24) : first;
 }
 // 土質土色開頭跟著作業項目走（老闆 12-04「和施工項目那邊同步」）：
