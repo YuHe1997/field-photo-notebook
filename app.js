@@ -11,6 +11,7 @@ import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLay
 import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
+import {suggestWork,acceptWork,nextBlank} from './nanke-work-suggest.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
@@ -1892,6 +1893,38 @@ $('monWorkScope').addEventListener('change', () => {
 $('monWorkScope').addEventListener('keydown', (e) => {
  handleWorkScopeKeyDown(e, $('monWorkScope'));
 });
+// 南科作業項目／紀錄集工程描述接龍（nanke-work-suggest.js）：本案已存的作業項目（依日期）與工程描述優先，再來是片語庫。
+function workRecords(){
+ const s=safeGetLocalStorage(),drafts=[];
+ try{for(let i=0;i<(s?.length??0);i++){const k=s.key(i),m=/^field-mon-form-(\d{4}-\d{2}-\d{2})$/.exec(k??'');if(!m)continue;try{const d=JSON.parse(s.getItem(k));if(typeof d?.workScope==='string')drafts.push([m[1],d.workScope]);}catch{}}}catch{}
+ drafts.sort((a,b)=>a[0].localeCompare(b[0]));
+ const saved=[...groups].sort((a,b)=>(a.updatedAt??a.createdAt??0)-(b.updatedAt??b.createdAt??0));
+ return [...drafts.map(([,text])=>({text})),...saved.map(g=>({text:g.engineering??''}))];
+}
+const workCaret=input=>input.selectionStart>=input.value.length?null:input.selectionStart;
+function renderWorkChips(id){
+ const input=$(id),bar=$(id+'Chips');
+ const items=isNanke()&&document.activeElement===input?suggestWork({text:input.value,caret:workCaret(input),records:workRecords()}):[];
+ bar.replaceChildren(...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptWorkChip(id,phrase))));
+ bar.hidden=!items.length;bar.scrollLeft=0;
+}
+// A phrase with a measurement blank selects 「__」 so the depth is typed straight in.
+function acceptWorkChip(id,phrase){
+ const input=$(id),r=acceptWork(input.value,workCaret(input),phrase);
+ input.value=r.text;
+ if(document.activeElement!==input)input.focus({preventScroll:true});
+ input.setSelectionRange(...(r.select??[r.caret,r.caret]));
+ input.dispatchEvent(new Event('input',{bubbles:true}));
+}
+for(const id of ['monWorkScope','engineering']){
+ const input=$(id);
+ input.addEventListener('input',e=>{if(!e.isComposing)renderWorkChips(id);});
+ input.addEventListener('compositionend',()=>renderWorkChips(id));
+ for(const type of ['click','keyup','focus'])input.addEventListener(type,e=>{if(!e.isComposing)renderWorkChips(id);});
+ input.addEventListener('blur',()=>{$(id+'Chips').hidden=true;});
+ // Capture runs before the 作業項目 numbering handler: Enter fills the next 「__」 first.
+ input.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing||!isNanke())return;const blank=nextBlank(input.value,input.selectionStart);if(!blank)return;e.preventDefault();e.stopImmediatePropagation();input.setSelectionRange(...blank);renderWorkChips(id);},true);
+}
 $('addMainItem').onclick = () => {
  const ta = $('monWorkScope');
  ta.focus();
