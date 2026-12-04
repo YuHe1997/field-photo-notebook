@@ -2,7 +2,7 @@
 // 每條作業子項目用詞表與規則判斷已寫到哪些要素，只建議還缺、而且對這種工作有意義的要素：
 // 開挖、整地、管溝這類土方工作才建議深度、方向、土方去向；圍籬噴漆、組合屋只會建議位置。
 import {SLOT,firstSlot} from './drilling-phrases.js';
-import {workFragment} from './nanke-work-suggest.js';
+import {workFragment,lineKind} from './nanke-work-suggest.js';
 import {WORK_DB} from './nanke-work-db.js';
 
 const LEAD=/^[ \t]*(?:(?:[0-9０-９]+[ \t]*[.．](?![0-9０-９])|[（(][0-9０-９]+[）)])[ \t]*)*/;
@@ -50,6 +50,8 @@ export const factsIn=content=>FACTS.filter(f=>f.has.test(content)).map(f=>f.key)
 export function factHints({text='',caret=null,records=[],areas=[],perFact=2,limit=5}={}){
  const s=String(text??''),item=itemAt(s,caret);
  if(item.pos<item.end&&s.slice(item.pos,item.end).trim())return [];
+ // 主項目（承包商那行）不出五要素。
+ if(lineKind(s,item.pos)==='main')return [];
  if(item.content.length<4||isContractor(item.content.replace(/[：:。]$/,''))||item.content.includes(SLOT))return [];
  // 剛開始打新的一句（片段不到 4 字）：先讓補完出現。
  const frag=workFragment(s,caret);

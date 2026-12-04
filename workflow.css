@@ -619,6 +619,10 @@ article {
 /* 作業項目欄：標題列右側放「參考照片」，編號工具列放在輸入框下方 */
 .field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; }
 .field-title { min-width: 0; }
+/* 一鍵清除與參考照片並排在標題右側；窄螢幕時整組換到下一行，不重疊、不超出 */
+.field-head:has(.field-actions) { flex-wrap: wrap; row-gap: 6px; }
+.field-actions { display: inline-flex; gap: 8px; flex-shrink: 0; margin-left: auto; max-width: 100%; }
+#monForm .field-actions .ref-link { padding: 6px 10px; }
 #monForm .ref-link {
   flex-shrink: 0;
   display: inline-flex;

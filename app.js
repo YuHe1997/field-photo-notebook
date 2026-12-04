@@ -1970,6 +1970,8 @@ for(const id of ['monWorkScope','engineering','monStrata','monStrataSummary']){
  // Capture runs before the 作業項目 numbering handler: Enter fills the next 「__」 first.
  input.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing||!isNanke())return;const blank=nextBlank(input.value,input.selectionStart);if(!blank)return;e.preventDefault();e.stopImmediatePropagation();input.setSelectionRange(...blank);renderWorkChips(id);},true);
 }
+// 鍵盤開著時按「新增主項目／子項目」不讓輸入框失焦，鍵盤不收、直接接著寫（老闆 12-04）。
+for(const id of ['addMainItem','addChildItem'])for(const type of ['pointerdown','mousedown'])$(id).addEventListener(type,e=>{if(document.activeElement===$('monWorkScope'))e.preventDefault();});
 $('addMainItem').onclick = () => {
  const ta = $('monWorkScope');
  ta.focus();

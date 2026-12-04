@@ -18,8 +18,10 @@ const MEASURE=new RegExp(NUMBER+'(?=\\s*(?:(?:[-~～至到]|－)\\s*'+NUMBER+'\\
 const MAX_CLAUSE=40;
 
 const stripLead=line=>line.replace(LEAD,'');
+// 「環1」「滯1」這類多字區名的引號拿掉（使用者打「環」要找得到）；單字區「水」「電」保留引號，才不會跟「灑水」混。
+const QUOTED=/「([^「」]{2,})」/g;
 export function normalizeWork(clause){
- return stripLead(String(clause??'').replace(COORD,'').replace(/[（(]\s*[）)]/g,'')).replace(MEASURE,SLOT).replace(/__\s*(?:[-~～至到－])\s*__/g,'__～__').trim();
+ return stripLead(String(clause??'').replace(COORD,'').replace(QUOTED,'$1').replace(/[（(]\s*[）)]/g,'')).replace(MEASURE,SLOT).replace(/__\s*(?:[-~～至到－])\s*__/g,'__～__').trim();
 }
 // Every clause of a text, normalized, in order; each line's list marker is dropped.
 export function workClauses(text){
@@ -82,6 +84,16 @@ export const STRATA_SUMMARY_DB=Object.freeze({clauses:[],seeds:WORK_DB.strataSum
 const knownSets=new WeakMap();
 const knownOf=db=>{if(!knownSets.has(db))knownSets.set(db,new Set([...db.clauses,...db.seeds]));return knownSets.get(db);};
 
+// 比對時忽略標點與空白（「環1」、(一)、全半形括號）。
+const PUNCT=/[\s「」『』"'“”‘’（）()、，,。．.；;：:]/g;
+const bare=t=>String(t??'').replace(PUNCT,'');
+// 這一行是主項目（「1. 」、「2.」，承包商那行）還是子項目（「(1)」「1.(1)」）。沒有編號回 null。
+export function lineKind(text,caret=null){
+ const s=String(text??''),end=caret===null||caret===undefined?s.length:Math.max(0,Math.min(caret,s.length)),line=s.slice(s.lastIndexOf('\n',end-1)+1,end);
+ if(/^[ \t]*(?:[0-9０-９]+[ \t]*[.．]?[ \t]*)?[（(][0-9０-９]+[）)]/.test(line))return 'child';
+ if(/^[ \t]*[0-9０-９]+[ \t]*[.．](?![0-9０-９])/.test(line))return 'main';
+ return null;
+}
 export function suggestWork({text='',caret=null,records=[],areas=[],limit=8,db=WORK_DB}={}){
  if(!(limit>0))return [];
  const s=String(text??''),frag=workFragment(s,caret),own=ownPhrases(records);
@@ -92,12 +104,15 @@ export function suggestWork({text='',caret=null,records=[],areas=[],limit=8,db=W
  // Professional wording (施工綱要規範、計畫書) before the reports' own wording; this project's saved texts before both.
  const lists=[own,db.seeds,db.clauses];
  const seen=new Set(),result=[];
- const push=(t,label)=>{if(!t||seen.has(t)||t===frag.text||t===fragNorm)return false;seen.add(t);result.push(label&&label!==t?{text:t,label}:{text:t});return result.length>=limit;};
+ // 主項目只列營造公司；子項目不列營造公司。
+ const kind=lineKind(s,frag.end),allow=t=>kind==='main'?isContractor(t):kind==='child'?!isContractor(t):true;
+ const push=(t,label)=>{if(!t||seen.has(t)||t===frag.text||t===fragNorm||!allow(t))return false;seen.add(t);result.push(label&&label!==t?{text:t,label}:{text:t});return result.length>=limit;};
  // 片語本身含「、」（「黃褐色混灰色黏土、砂土」）：游標前剛好是整句已知片語時，當作已完成、給下一步。
  const head=s.slice(0,frag.end),whole=frag.text&&s.slice(frag.start-1,frag.start)==='、'?[...own,...db.seeds,...db.clauses].find(p=>p.includes('、')&&head.endsWith(p)):null;
  if(frag.text&&!whole&&!known(fragNorm)){
   const starts=[],has=[];
-  for(const list of lists)for(const p of list){if(p.startsWith(frag.text))starts.push(p);else if(p.includes(frag.text))has.push(p);}
+  const bf=bare(frag.text);
+  for(const list of lists)for(const p of list){if(p.startsWith(frag.text)||bf&&bare(p).startsWith(bf))starts.push(p);else if(p.includes(frag.text)||bf&&bare(p).includes(bf))has.push(p);}
   for(const p of byArea(starts,scorer,own))if(push(p))return result;
   // Borrow only on two or more characters (one character, 「地」, pulls in 「地面作業」), and never across a direction: 「北基地」 must not take 「…基地排水銜接蔗埕排水0支線」 from 南基地.
   for(const [suffix,cont] of suffixContinuations(frag.text,lists))if(suffix.length>=2&&/[^0-9０-９.．~～\-_ ]/.test(suffix)&&!/[東西南北]/.test(frag.text.at(-suffix.length-1)??'')&&push(frag.text.slice(0,frag.text.length-suffix.length)+cont,cont))return result;
@@ -109,6 +124,8 @@ export function suggestWork({text='',caret=null,records=[],areas=[],limit=8,db=W
  const base=prev&&!db.follows[prev]?Object.keys(db.follows).filter(k=>k.length>=3&&prev.startsWith(k)).sort((a,b)=>b.length-a.length)[0]:null;
  // A new line starts with the contractors; otherwise professional items before the reports' wording.
  const contractors=db.clauses.filter(isContractor),rest=[...db.seeds,...db.clauses];
+ // 已經寫過的公司排到最後（新的主項目通常是另一家）。
+ if(kind==='main'){const all=[...new Set([...own,...contractors])];for(const c of [...all.filter(c=>!used.has(c)),...all.filter(c=>used.has(c))])if(push(c))break;return result;}
  const candidates=prev?byArea([...ownFollows(records,prev),...(db.follows[prev]??[]),...(base?db.follows[base]:[]),...own,...rest],scorer,own):[...byArea(own,scorer,own),...contractors,...byArea(rest,scorer,own)];
  for(const c of candidates){if(used.has(c)||prev&&isContractor(c)&&!isContractor(prev))continue;if(push(c))break;}
  return result;
@@ -119,7 +136,7 @@ export function suggestWork({text='',caret=null,records=[],areas=[],limit=8,db=W
 export function acceptWork(text,caret,phrase){
  const s=String(text??''),frag=workFragment(s,caret);
  let head,tail;
- if(frag.text&&phrase.includes(frag.text)){head=s.slice(0,frag.start);tail=s.slice(frag.end);}
+ if(frag.text&&(phrase.includes(frag.text)||bare(phrase).includes(bare(frag.text)))){head=s.slice(0,frag.start);tail=s.slice(frag.end);}
  else{
   const before=s.slice(0,frag.end),lineStart=before.lastIndexOf('\n')+1,line=before.slice(lineStart);
   const atStart=!before.trim()||ENDS_BREAK.test(before.trimEnd())||line.match(LEAD)[0].length===line.length;
