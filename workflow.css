@@ -611,7 +611,7 @@ article {
 
 #monForm fieldset, #shanhuaForm fieldset, #nuke1Form fieldset { min-width: 0; margin: 14px 0 20px; padding: 18px 16px 8px; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--surface); box-shadow: var(--shadow-1); }
 #monForm legend, #shanhuaForm legend, #nuke1Form legend { padding: 4px 12px; font-size: 13px; font-weight: 700; letter-spacing: .06em; color: var(--brand); background: var(--brand-soft); border-radius: 999px; }
-#monForm label, #shanhuaForm label, #nuke1Form label { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; font-size: 15px; font-weight: 600; color: var(--ink-2); }
+#monForm label, #monForm .work-field, #shanhuaForm label, #nuke1Form label { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; font-size: 15px; font-weight: 600; color: var(--ink-2); }
 #monForm input[type=text], #monForm textarea, #shanhuaForm input[type=text], #shanhuaForm input[type=date], #shanhuaForm textarea, #nuke1Form input[type=text], #nuke1Form textarea { font-size: 16px; font-weight: 400; color: var(--ink); background: var(--surface); }
 .mon-helper-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 8px; }
 .mon-helper-buttons button { font-size: 15px; min-height: 44px; padding: 8px 12px; }

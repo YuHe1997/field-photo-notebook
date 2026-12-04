@@ -6,8 +6,8 @@ import {SLOT,firstSlot} from './drilling-phrases.js';
 import {suffixContinuations} from './drilling-suggest.js';
 import {WORK_DB} from './nanke-work-db.js';
 
-// A list marker at the start of a line: 「1.」「2. 」「(1)」「（2） 」「1.(1)」.
-const LEAD=/^[ \t]*(?:[0-9０-９]+[ \t]*[.．](?![0-9０-９])[ \t]*)?(?:[（(][0-9０-９]+[）)][ \t]*)?/;
+// List markers at the start of a line, one or several: 「1.」「2. 」「(1)」「（2） 」「1.(1)」「1. 1.(1) 」.
+const LEAD=/^[ \t]*(?:(?:[0-9０-９]+[ \t]*[.．](?![0-9０-９])|[（(][0-9０-９]+[）)])[ \t]*)*/;
 const FRAGMENT_BREAK=/[，,。；;、：:\n]/g;
 const CLAUSE_BREAK=/[，,。；;：:\n]+/;
 const ENDS_BREAK=/[，,。；;、：:\n]$/;
