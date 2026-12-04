@@ -212,12 +212,14 @@ function cellText(cell,{strict=false}={}){
  return text.replace(/\n$/,'');
 }
 const labelPattern=label=>new RegExp('^\\s*'+[...label].map(c=>c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*')+'\\s*[:：][ \\t]?','u');
+// 右欄在 Release 72 前沒有欄名；有「土質、土色：」就去掉，沒有就整格照收。
+function optionalFieldValue(cell,label){const text=cellText(cell,{strict:true}),m=text.match(labelPattern(label));return (m?text.slice(m[0].length):text).replace(/\u000b/g,'\n');}
 function fieldValue(cell,label){const text=cellText(cell,{strict:true}),m=text.match(labelPattern(label));if(!m)throw Error(`母表最後表格缺少「${label}」欄位，未套用。`);return text.slice(m[0].length).replace(/\u000b/g,'\n');}
 export function lastMonitoringTemplate(document,tabId){
  const tables=selectedTab(document,tabId).data.body?.content?.filter(n=>n.table)||[],node=tables.at(-1);
  if(!node||node.table.columns!==2||node.table.tableRows?.length<7)throw Error('母表最後表格不是完整的兩欄監看紀錄，未套用。');
  const shapes=[[1,1],[1,1],[2],[2],[1,1],[1,1],[1,1]],rows=shapes.map((shape,i)=>logicalTableCells(node.table.tableRows[i],2,shape).map(c=>c.cell));
- const fields={projectName:fieldValue(rows[0][0],'工程名稱'),date:fieldValue(rows[0][1],'日期'),constructionLocation:fieldValue(rows[1][0],'施工地點'),siteName:fieldValue(rows[1][1],'考古遺址'),watcherCount:fieldValue(rows[2][0],'監看人數'),workScope:fieldValue(rows[3][0],'作業項目、範圍與深度'),strataSummary:fieldValue(rows[4][0],'地層堆積'),strataDesc:cellText(rows[4][1],{strict:true}).replace(/\u000b/g,'\n'),culturalArtifacts:fieldValue(rows[5][0],'文化遺物'),culturalFeatures:fieldValue(rows[5][1],'文化遺跡'),otherEvents:fieldValue(rows[6][0],'其他重要紀事'),dispositionAdvice:fieldValue(rows[6][1],'文資處置建議')};
+ const fields={projectName:fieldValue(rows[0][0],'工程名稱'),date:fieldValue(rows[0][1],'日期'),constructionLocation:fieldValue(rows[1][0],'施工地點'),siteName:fieldValue(rows[1][1],'考古遺址'),watcherCount:fieldValue(rows[2][0],'監看人數'),workScope:fieldValue(rows[3][0],'作業項目、範圍與深度'),strataSummary:fieldValue(rows[4][0],'地層堆積'),strataDesc:optionalFieldValue(rows[4][1],'土質、土色'),culturalArtifacts:fieldValue(rows[5][0],'文化遺物'),culturalFeatures:fieldValue(rows[5][1],'文化遺跡'),otherEvents:fieldValue(rows[6][0],'其他重要紀事'),dispositionAdvice:fieldValue(rows[6][1],'文資處置建議')};
  return {fields,date:parseMonitoringDate(fields.date),tableStartIndex:node.startIndex};
 }
 export function sourceMonitoringDate(document){

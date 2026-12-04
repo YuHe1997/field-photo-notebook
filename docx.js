@@ -59,7 +59,7 @@ export async function monitoringDocx(formData,groups){
   monRow([monCell(1,`施工地點：${f.constructionLocation||''}`),monCell(1,`考古遺址：${f.siteName||''}`)],20),
   monRow([monCell(2,`監看人數：${f.watcherCount||''}`)],20),
   monRow([monCell(2,splitLabeledField('作業項目、範圍與深度：',f.workScope))],1673),
-  monRow([monCell(1,splitLabeledField('地層堆積：',f.strataSummary)),monCell(1,f.strataDesc||'')],1673),
+  monRow([monCell(1,splitLabeledField('地層堆積：',f.strataSummary)),monCell(1,splitLabeledField('土質、土色：',f.strataDesc))],1673),
   monRow([monCell(1,`文化遺物：${f.culturalArtifacts||''}`),monCell(1,`文化遺跡：${f.culturalFeatures||''}`)],212),
   monRow([monCell(1,`其他重要紀事：${f.otherEvents||''}`),monCell(1,`文資處置建議：${f.dispositionAdvice||''}`)],56),
   monRow([monCell(2,'相關圖示或照片','center','ee0000')],56)
