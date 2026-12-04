@@ -1939,7 +1939,7 @@ function renderWorkChips(id){
  // 這條還缺的要素（位置、範圍深度、土方去向、機具、方向）排在前面，樣式不同；再來是接龍建議。
  const areas=on?workAreas(id):[];
  // 有要素提示時接龍只留 3 個，整排不必橫滑太遠。
- const hints=on?factHints({text:input.value,caret,records,areas}):[],items=on?suggestWork({text:input.value,caret,records,areas,limit:hints.length?3:8}):[];
+ const hints=on?factHints({text:input.value,caret,records,areas}):[],items=on?suggestWork({text:input.value,caret,records,areas,limit:hints.length?3:8,lineType:id==='engineering'?'child':null}):[];
  const hintChips=hints.map(h=>{const b=makeSuggestChip(h.label,()=>acceptWorkHint(id,h));b.classList.add('work-hint');return b;});
  bar.replaceChildren(...hintChips,...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptWorkChip(id,phrase))));
  bar.hidden=!bar.children.length;bar.scrollLeft=0;

@@ -2,11 +2,11 @@
 // 每條作業子項目用詞表與規則判斷已寫到哪些要素，只建議還缺、而且對這種工作有意義的要素：
 // 開挖、整地、管溝這類土方工作才建議深度、方向、土方去向；圍籬噴漆、組合屋只會建議位置。
 import {SLOT,firstSlot} from './drilling-phrases.js';
-import {workFragment,lineKind} from './nanke-work-suggest.js';
+import {workFragment,lineKind,quoteAreas} from './nanke-work-suggest.js';
 import {WORK_DB} from './nanke-work-db.js';
 
 const LEAD=/^[ \t]*(?:(?:[0-9０-９]+[ \t]*[.．](?![0-9０-９])|[（(][0-9０-９]+[）)])[ \t]*)*/;
-const PLACE='(?:滯[0-9０-９]|停[0-9０-９]|綠[0-9０-９一二三四五六七八九]|產[（(]一[）)]-?[0-9０-９]|環[0-9０-９]?|水區|嘉58|TTB[0-9]+|AAB[0-9]+|F[0-9]{3}|[北南]基地)';
+const PLACE='(?:滯[0-9０-９]|停[0-9０-９]|綠[0-9０-９一二三四五六七八九]|產[（(]一[）)]-?[0-9０-９]|環[0-9０-９]?|水區|「[水電]」|電[0-9０-９]|綜[0-9０-９]|嘉58|TTB[0-9]+|AAB[0-9]+|F[0-9]{3}|[北南]基地)';
 // 判斷「已寫到」的規則。寫「未下挖」「表土推平」也算交代了深度。
 export const FACTS=Object.freeze([
  {key:'位置',has:new RegExp(PLACE+'|[東西南北]{1,2}側|區域|工區|路段')},
@@ -38,8 +38,9 @@ function itemAt(text,caret){
 }
 // 本案最常寫的位置（「滯1北側」），從自己的紀錄與片語庫取，給「補位置」用。
 function topPlaces(records,limit=3){
- const counts=new Map(),re=new RegExp(PLACE+'[東西南北]{0,2}側?','g');
- for(const t of [...(records??[]).map(r=>r.text),...WORK_DB.clauses])for(const m of String(t??'').matchAll(re))counts.set(m[0],(counts.get(m[0])??0)+1);
+ // 區名一律加引號：「滯1」北側。
+ const counts=new Map(),re=new RegExp('「?'+PLACE+'」?[東西南北]{0,2}側?','g');
+ for(const t of [...(records??[]).map(r=>r.text),...WORK_DB.clauses])for(const m of String(t??'').matchAll(re)){const bare=m[0].replace(/[「」]/g,''),k=/^[水電](?![0-9０-９])/.test(bare)?'「'+bare[0]+'」'+bare.slice(1).replace(/^區/,''):quoteAreas(bare);counts.set(k,(counts.get(k)??0)+1);}
  return [...counts].sort((a,b)=>b[1]-a[1]).slice(0,limit).map(([p])=>p);
 }
 
@@ -62,7 +63,7 @@ export function factHints({text='',caret=null,records=[],areas=[],perFact=2,limi
  const wanted=['位置',...(earth?['範圍深度','土方去向']:[]),...(MACHINE_WORK.test(c)?['機具']:[]),...(ADVANCING.test(c)?['方向']:[])];
  // 整地類（沒有挖）先建議「表土推平未下挖」；開挖類先建議下挖深度。
  // 位置：照片所在區域優先（依權重），再補本案最常寫的位置。
- const places=()=>[...new Set([...(areas??[]).filter(a=>a?.name&&a.weight>0).sort((a,b)=>b.weight-a.weight).map(a=>a.name.length===1?a.name+'區':a.name),...topPlaces(records)])].slice(0,3);
+ const places=()=>[...new Set([...(areas??[]).filter(a=>a?.name&&a.weight>0).sort((a,b)=>b.weight-a.weight).map(a=>a.name.length===1?'「'+a.name+'」':quoteAreas(a.name)),...topPlaces(records)])].slice(0,3);
  const options=key=>key==='位置'?places():key==='範圍深度'&&!/挖|溝|鑽孔/.test(c)?['表土推平未下挖','範圍東西向約__公尺、南北向約__公尺']:OPTIONS[key];
  // 先輪一遍各要素的第一個選項，再輪第二個：五個按鈕盡量涵蓋不同要素。
  const missing=wanted.filter(k=>!have.has(k));
