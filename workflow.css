@@ -695,7 +695,7 @@ body.keyboard-open header nav { display: none; }
 .sync-notice, .home-screen-storage-note { overflow-wrap: anywhere; }
 
 /* 6 ─ 對話視窗：手機為底部面板，寬螢幕置中 ─────────────────────────────── */
-:is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #specimenDialog, #folderBrowserDialog, #munsellDialog) {
+:is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog) {
   position: fixed;
   inset: auto 0 0 0;
   margin: 0 auto;
@@ -711,15 +711,15 @@ body.keyboard-open header nav { display: none; }
   color: var(--ink);
   box-shadow: 0 -10px 40px rgba(35, 31, 24, .28);
 }
-:is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #specimenDialog, #folderBrowserDialog, #munsellDialog)::backdrop { background: rgba(35, 31, 24, .45); }
+:is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog)::backdrop { background: rgba(35, 31, 24, .45); }
 @media (prefers-reduced-motion: no-preference) {
-  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #specimenDialog, #folderBrowserDialog, #munsellDialog)[open] { animation: sheet-up .24s cubic-bezier(.2, .8, .2, 1); }
-  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #specimenDialog, #folderBrowserDialog, #munsellDialog)[open]::backdrop { animation: fade-in .24s ease; }
+  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog)[open] { animation: sheet-up .24s cubic-bezier(.2, .8, .2, 1); }
+  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog)[open]::backdrop { animation: fade-in .24s ease; }
 }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: .6; } to { transform: none; opacity: 1; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 720px) {
-  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #specimenDialog, #folderBrowserDialog, #munsellDialog) { inset: 0; margin: auto; border-radius: var(--radius-l); max-height: 88dvh; }
+  :is(#exportDialog, #homeScreenDialog, #masterSetupDialog, #coordinateAlbumDialog, #folderBrowserDialog, #munsellDialog) { inset: 0; margin: auto; border-radius: var(--radius-l); max-height: 88dvh; }
 }
 .export-topbar, .home-screen-heading, .coordinate-album-header, .dialog-heading {
   display: flex;
@@ -1029,20 +1029,24 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .fact-checklist button.fact { border-style: dashed; border-color: #c07a3f; background: #fff8ec; color: #793b10; cursor: pointer; }
 .fact-checklist button.fact[aria-pressed="true"] { border-style: solid; background: #f6dfc5; }
 
-/* 標本取號 */
-#specimenDialog label { display: block; margin: 10px 0; }
-#specimenDialog label input, #specimenKind { width: 100%; box-sizing: border-box; margin-top: 4px; }
+/* 標本取號（監看表單右邊的「標本」分頁） */
+#specimen label { display: block; margin: 10px 0; }
+#specimen label input, #specimenKind { width: 100%; box-sizing: border-box; margin-top: 4px; }
+.specimen-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 4px 0 14px; counter-reset: step; }
+.specimen-steps li { flex: 1; text-align: center; padding: 6px 4px; border-radius: 999px; background: #eee8dc; color: #6b6356; font-size: .9em; counter-increment: step; }
+.specimen-steps li::before { content: counter(step) ". "; }
+.specimen-steps li[aria-current="step"] { background: var(--accent, #1a4a3c); color: #fff; font-weight: 600; }
+.specimen-steps li.done { background: #e1ebdc; color: #1a4a3c; }
 .specimen-current { font-weight: 600; margin: 6px 0 10px; }
-.specimen-photo { display: flex; gap: 10px; align-items: center; }
-.specimen-photo img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; flex: none; }
-.specimen-photo p { margin: 2px 0; font-size: .9em; }
-.specimen-photo .actions { margin: 4px 0 0; gap: 6px; }
 .specimen-row { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
 .specimen-row output { min-width: 2.5em; text-align: center; font-size: 1.3em; font-weight: 700; }
 .specimen-row button { min-width: 44px; }
 .specimen-kinds-set { border: 0; padding: 0; margin: 10px 0; }
 .specimen-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
 .specimen-kinds button[aria-pressed="true"] { background: var(--accent, #1a4a3c); color: #fff; }
-#specimenClaim { width: 100%; margin-top: 8px; }
-.specimen-result { margin-top: 12px; padding: 12px; border-radius: 10px; background: #e1ebdc; }
-.specimen-result strong { display: block; font-size: 1.6em; letter-spacing: .02em; margin: 4px 0; }
+.specimen-main { width: 100%; margin-top: 10px; }
+.specimen-result { margin: 8px 0; padding: 12px; border-radius: 10px; background: #e1ebdc; }
+.specimen-result strong { display: block; font-size: 1.8em; letter-spacing: .02em; margin: 2px 0; }
+.specimen-result.small strong { font-size: 1.2em; }
+.specimen-photo img { width: 100%; max-width: 420px; border-radius: 10px; margin-top: 10px; }
+.specimen-done { font-size: 1.15em; font-weight: 600; color: #1a4a3c; }

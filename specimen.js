@@ -45,3 +45,12 @@ export async function claimSpecimens(sheet,{day,rows,token}){
  }
  return mine;
 }
+
+// 補照片連結時，依號碼重新找列（清冊可能被排序或插列過），不沿用取號當下的列號。
+export function rowsOfNumbers(values,numbers){
+ const want=new Set(numbers),out=[];
+ (values??[]).forEach((row,i)=>{const a=String(row?.[0]??'').trim();if(want.has(a))out.push({row:i+1,number:a});});
+ return out;
+}
+// 照片檔名：一包＝號碼；多包＝第一號~最後兩碼（1151204-02~04）。
+export const specimenPhotoStem=numbers=>numbers.length>1?`${numbers[0]}~${numbers.at(-1).slice(-2)}`:numbers[0];
