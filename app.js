@@ -23,7 +23,8 @@ const isNuke1=()=>projectInfo(currentProject).monitoringFormat==='nuke1';
 const projectSnapshot=s=>({...s,photos:s.photos.filter(p=>projectOf(p)===currentProject),groups:s.groups.filter(g=>projectOf(g)===currentProject)});
 import {compareGroups} from './ordering.js';
 import * as docsAppendInfo from './docs-append.js';
-import {authorize,hasToken,parseDriveId,uploadDayDoc,validateGoogleDocName,uploadOriginalPhoto,formatPhotoFileName,listSubfolders,listMonitoringDocuments,listSharedDrives,verifyFolder,createFolder,ensureDailyFolder,inspectMaster,appendMonitoringRecord,rocDayName,uploadFile} from './drive.js';
+import {authorize,hasToken,parseDriveId,uploadDayDoc,validateGoogleDocName,uploadOriginalPhoto,formatPhotoFileName,listSubfolders,listMonitoringDocuments,listSharedDrives,verifyFolder,createFolder,ensureDailyFolder,inspectMaster,appendMonitoringRecord,rocDayName,uploadFile,readSheet,appendSheetRows,updateSheet} from './drive.js';
+import {SPECIMEN_KINDS,specimenRows,claimSpecimens,currentSeq,specimenNumber} from './specimen.js';
 import {preparePhotoGroups,photoTableDocx,tablePlan,monitoringDocx,monitoringRowLayout,exportJpeg} from './docx.js';
 import {
   MON_FIELDS,
@@ -775,7 +776,7 @@ $('repairPhotos').onclick=()=>run(async()=>{const bad=[];for(const p of photos){
   let fixed=0;const failed=[];for(const [i,[p,blob]] of bad.entries()){say(`正在修復照片（${i+1}／${bad.length}）…`);try{const {blob:jpeg,decoder}=await heifToJpeg(blob);await db.replaceOriginal(p.id,jpeg,{originalName:jpegName(p.originalName),mime:'image/jpeg',convertedFrom:{name:p.originalName,mime:p.mime,size:blob.size,decoder,repairedAt:Date.now()},displayRotation:0,captureMethod:`${p.captureMethod??''}；已修復：HEIC／HEIF 轉為 JPEG（${decoder}）`});for(const k of [...previewCache.keys()])if(k.startsWith(p.id+':'))previewCache.delete(k);fixed++;}catch(e){failed.push(`${photoLabel(p)}（${p.mime||'未標類型'}，${await describeFormat(blob)}）`);}}
   await load();$('repairPhotos').hidden=!failed.length;say(`已修復 ${fixed} 張照片`+(failed.length?`；${failed.length} 張仍無法解碼：${failed.join('、')}`:''));});
 function choose(id){if(multi){selected.has(id)?selected.delete(id):selected.add(id);}else selected=selected.has(id)?new Set():new Set([id]);render();}
-function render(){renderProjectUI();$('editingTab').hidden=true;$('appendToEditor').hidden=!edit;releaseImages('gallery');releaseImages('groups');$('gallery').replaceChildren();const days=[...new Set([...dayState.days,...photos.map(workDayOf),activeDay])].filter(validDay).sort();$('workDay').replaceChildren();for(const d of days){const o=text('option',`${d}（${photos.filter(p=>workDayOf(p)===d).length} 張）`);o.value=d;$('workDay').append(o);}$('workDay').value=activeDay;const assignedIds=new Set(groups.flatMap(g=>g.photoIds));$('currentDay').replaceChildren(...[activeDay,`拍攝 ${dayPhotos().filter(p=>p.source==='camera'||isNativeCamera(p)).length} 張`,`相簿 ${dayPhotos().filter(p=>p.source==='gallery'&&!isNativeCamera(p)).length} 張`,`待整理 ${dayPhotos().filter(p=>!assignedIds.has(p.id)).length} 張`,`紀錄集 ${groups.filter(groupInDay).length} 組`].map(label=>text('span',label)));for(const id of selected)if(!dayPhotos().some(p=>p.id===id))selected.delete(id);const assigned=new Set(groups.flatMap(g=>g.photoIds));for(const p of dayPhotos().filter(p=>!assigned.has(p.id)||selected.has(p.id))){const card=text('div','');card.className='card';const b=text('button',`${selected.has(p.id)?'已選 · ':''}${photoLabel(p)} · ${photoSourceLabel(p)}${validCrop(p.crop)?' · 已裁切':''}`);b.setAttribute('aria-pressed',selected.has(p.id));b.prepend(photoImage(p.id,'gallery'));let timer,long=false;b.onpointerdown=e=>{if(e.button!==0)return;long=false;timer=setTimeout(()=>{long=true;multi=true;selected.add(p.id);render();},550);};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>clearTimeout(timer);b.onclick=()=>{if(long){long=false;return;}choose(p.id);};const coordinates=text('p',compactCoordinates(p.location));coordinates.className='gallery-coordinates';card.append(b,photoAreaInfo(p,{collapsed:true}),coordinates,text('p',compactPhotoLines(p,0)[3]));$('gallery').append(card);}$('multi').textContent=multi?'結束多選':'選取多張';$('multi').setAttribute('aria-pressed',multi);$('selectionCount').textContent=`已選 ${selected.size} 張；本日待整理 ${dayPhotos().filter(p=>!assigned.has(p.id)).length} 張`;$('appendToEditor').disabled=$('deleteSelected').disabled=$('rotateLeft').disabled=$('rotateRight').disabled=$('compose').disabled=!selected.size;$('cropSelected').disabled=selected.size!==1;$('returnToEditor').hidden=!edit;$('compose').hidden=!!edit;$('groupList').replaceChildren();if(!groups.some(groupInDay))$('groupList').append(text('p','本工作日尚無紀錄集。請到待整理照片選取照片並記事。'));const ordered=groups.filter(groupInDay).sort(compareGroups);$('toggleGroupOrder').disabled=ordered.length<2;$('groupOrderHint').textContent=ordered.length<2?'至少需要 2 組才能調整順序':'即時儲存 · 所有參考與匯出沿用此順序';for(const [index,g] of ordered.entries()){const a=text('article','');a.dataset.groupId=g.id;const orderTools=text('div','');orderTools.className='group-order-controls';orderTools.hidden=!groupOrdering;for(const [label,delta] of [['↑ 上移',-1],['↓ 下移',1]]){const b=text('button',label);b.dataset.direction=String(delta);b.disabled=index+delta<0||index+delta>=ordered.length;b.setAttribute('aria-label',`${groupTitle(g.photoIds)} ${label}`);b.onclick=()=>run(async()=>{await db.saveGroupOrder(activeDay,move(ordered.map(x=>x.id),index,delta),currentProject);await load();say('紀錄集順序已儲存');});orderTools.append(b);}a.append(orderTools,text('h3',`${index+1}. ${groupTitle(g.photoIds)}`),text('p',`${g.photoIds.length} 張 · 更新 ${new Date(g.updatedAt).toLocaleString()}`));const strip=text('div','');strip.className='group-photos';g.photoIds.forEach((id,i)=>{const p=photos.find(p=>p.id===id),figure=text('figure','');figure.append(photoImage(id,'groups'),text('figcaption',compactPhotoLines(p,i)[0]));strip.append(figure);});a.append(strip);const info=text('details','');info.append(text('summary',projectInfo(currentProject).areaReference?'照片資訊與區域判讀':'照片資訊'));g.photoIds.forEach((id,i)=>{const row=text('div','');row.append(text('strong',compactPhotoLines(photos.find(p=>p.id===id),i)[0]),photoInfo(photos.find(p=>p.id===id)));info.append(row);});a.append(info);for(const [label,value] of [['工程描述',g.engineering]]){const note=text('p',`${label}：${value||'未填寫'}`);note.className='note-text';a.append(note);}const e=text('button','編輯／排序照片');e.onclick=()=>openEditor(g);const d=text('button','移除紀錄集（保留原始照片）');d.className='danger';d.onclick=()=>run(async()=>{if(edit?.id===g.id){say('請先關閉或儲存此紀錄集的編輯，再移除。');return;}if(confirm('只移除此紀錄集，原始照片仍保留？')){await db.removeGroup(g.id);await load();say('已移除紀錄集，照片仍保留');}});a.append(e,d);$('groupList').append(a);}if(edit&&active==='editor')renderOrder();}
+function render(){renderProjectUI();$('openSpecimen').hidden=!projectInfo(currentProject).specimenSheet;$('editingTab').hidden=true;$('appendToEditor').hidden=!edit;releaseImages('gallery');releaseImages('groups');$('gallery').replaceChildren();const days=[...new Set([...dayState.days,...photos.map(workDayOf),activeDay])].filter(validDay).sort();$('workDay').replaceChildren();for(const d of days){const o=text('option',`${d}（${photos.filter(p=>workDayOf(p)===d).length} 張）`);o.value=d;$('workDay').append(o);}$('workDay').value=activeDay;const assignedIds=new Set(groups.flatMap(g=>g.photoIds));$('currentDay').replaceChildren(...[activeDay,`拍攝 ${dayPhotos().filter(p=>p.source==='camera'||isNativeCamera(p)).length} 張`,`相簿 ${dayPhotos().filter(p=>p.source==='gallery'&&!isNativeCamera(p)).length} 張`,`待整理 ${dayPhotos().filter(p=>!assignedIds.has(p.id)).length} 張`,`紀錄集 ${groups.filter(groupInDay).length} 組`].map(label=>text('span',label)));for(const id of selected)if(!dayPhotos().some(p=>p.id===id))selected.delete(id);const assigned=new Set(groups.flatMap(g=>g.photoIds));for(const p of dayPhotos().filter(p=>!assigned.has(p.id)||selected.has(p.id))){const card=text('div','');card.className='card';const b=text('button',`${selected.has(p.id)?'已選 · ':''}${photoLabel(p)} · ${photoSourceLabel(p)}${validCrop(p.crop)?' · 已裁切':''}`);b.setAttribute('aria-pressed',selected.has(p.id));b.prepend(photoImage(p.id,'gallery'));let timer,long=false;b.onpointerdown=e=>{if(e.button!==0)return;long=false;timer=setTimeout(()=>{long=true;multi=true;selected.add(p.id);render();},550);};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>clearTimeout(timer);b.onclick=()=>{if(long){long=false;return;}choose(p.id);};const coordinates=text('p',compactCoordinates(p.location));coordinates.className='gallery-coordinates';card.append(b,photoAreaInfo(p,{collapsed:true}),coordinates,text('p',compactPhotoLines(p,0)[3]));$('gallery').append(card);}$('multi').textContent=multi?'結束多選':'選取多張';$('multi').setAttribute('aria-pressed',multi);$('selectionCount').textContent=`已選 ${selected.size} 張；本日待整理 ${dayPhotos().filter(p=>!assigned.has(p.id)).length} 張`;$('appendToEditor').disabled=$('deleteSelected').disabled=$('rotateLeft').disabled=$('rotateRight').disabled=$('compose').disabled=!selected.size;$('cropSelected').disabled=selected.size!==1;$('returnToEditor').hidden=!edit;$('compose').hidden=!!edit;$('groupList').replaceChildren();if(!groups.some(groupInDay))$('groupList').append(text('p','本工作日尚無紀錄集。請到待整理照片選取照片並記事。'));const ordered=groups.filter(groupInDay).sort(compareGroups);$('toggleGroupOrder').disabled=ordered.length<2;$('groupOrderHint').textContent=ordered.length<2?'至少需要 2 組才能調整順序':'即時儲存 · 所有參考與匯出沿用此順序';for(const [index,g] of ordered.entries()){const a=text('article','');a.dataset.groupId=g.id;const orderTools=text('div','');orderTools.className='group-order-controls';orderTools.hidden=!groupOrdering;for(const [label,delta] of [['↑ 上移',-1],['↓ 下移',1]]){const b=text('button',label);b.dataset.direction=String(delta);b.disabled=index+delta<0||index+delta>=ordered.length;b.setAttribute('aria-label',`${groupTitle(g.photoIds)} ${label}`);b.onclick=()=>run(async()=>{await db.saveGroupOrder(activeDay,move(ordered.map(x=>x.id),index,delta),currentProject);await load();say('紀錄集順序已儲存');});orderTools.append(b);}a.append(orderTools,text('h3',`${index+1}. ${groupTitle(g.photoIds)}`),text('p',`${g.photoIds.length} 張 · 更新 ${new Date(g.updatedAt).toLocaleString()}`));const strip=text('div','');strip.className='group-photos';g.photoIds.forEach((id,i)=>{const p=photos.find(p=>p.id===id),figure=text('figure','');figure.append(photoImage(id,'groups'),text('figcaption',compactPhotoLines(p,i)[0]));strip.append(figure);});a.append(strip);const info=text('details','');info.append(text('summary',projectInfo(currentProject).areaReference?'照片資訊與區域判讀':'照片資訊'));g.photoIds.forEach((id,i)=>{const row=text('div','');row.append(text('strong',compactPhotoLines(photos.find(p=>p.id===id),i)[0]),photoInfo(photos.find(p=>p.id===id)));info.append(row);});a.append(info);for(const [label,value] of [['工程描述',g.engineering]]){const note=text('p',`${label}：${value||'未填寫'}`);note.className='note-text';a.append(note);}const e=text('button','編輯／排序照片');e.onclick=()=>openEditor(g);const d=text('button','移除紀錄集（保留原始照片）');d.className='danger';d.onclick=()=>run(async()=>{if(edit?.id===g.id){say('請先關閉或儲存此紀錄集的編輯，再移除。');return;}if(confirm('只移除此紀錄集，原始照片仍保留？')){await db.removeGroup(g.id);await load();say('已移除紀錄集，照片仍保留');}});a.append(e,d);$('groupList').append(a);}if(edit&&active==='editor')renderOrder();}
 $('multi').onclick=()=>{multi=!multi;if(!multi)selected=new Set([...selected].slice(0,1));render();};
 let groupOrdering=false,editingExisting=false;
 $('toggleGroupOrder').onclick=()=>{groupOrdering=!groupOrdering;$('toggleGroupOrder').setAttribute('aria-pressed',String(groupOrdering));render();};
@@ -2103,6 +2104,84 @@ function renderCoordinateAlbum(index=-1){
 }
 $('viewPhotoCoordinates').onclick=()=>openCoordinateAlbum();
 $('viewPhotoCoordinatesStrata').onclick=()=>openCoordinateAlbum({source:'monStrata'});
+// 標本取號（老闆 12-04）：拍完照打開，號碼先寫進共用的「監看標本清冊」再顯示，袋子照寫；照片隨後上傳到清冊旁的資料夾並填連結。
+const SPECIMEN_RECORDER_KEY='field-specimen-recorder',SPECIMEN_LAST_KEY='field-specimen-last';
+let specimen={photos:[],index:0,bags:1,kind:'',busy:false};
+const specimenSheetApi=id=>({read:range=>readSheet(id,range),append:values=>appendSheetRows(id,values),update:data=>updateSheet(id,data)});
+const hhmm=t=>{const d=new Date(t);return Number.isFinite(d.getTime())?`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:'';};
+function specimenArea(p){const r=areaReference(p);return r&&['within-reference','boundary'].includes(r.status)&&r.candidates.length?r.candidates.map(c=>c.name).join('／'):'';}
+function renderSpecimenPhoto(){
+ const box=$('specimenPhoto');releaseImages('reference');box.replaceChildren();
+ const p=specimen.photos[specimen.index];
+ if(!p){box.append(text('p','今天還沒有照片，請先拍照再取號。'));return;}
+ const info=text('div',''),nav=text('div','');nav.className='actions';
+ const prev=text('button','上一張'),next=text('button','下一張');prev.type=next.type='button';
+ prev.disabled=specimen.index>=specimen.photos.length-1;next.disabled=specimen.index<=0;
+ prev.onclick=()=>{specimen.index++;renderSpecimenPhoto();};next.onclick=()=>{specimen.index--;renderSpecimenPhoto();};
+ nav.append(prev,next);
+ const area=specimenArea(p);
+ info.append(text('p',`${photoLabel(p)}　${hhmm(photoTime(p))}`),text('p',compactCoordinates(p.location)+(area?`　${area}`:'')),nav);
+ box.append(photoImage(p.id,'reference'),info);
+}
+function renderSpecimenKinds(){
+ $('specimenKinds').replaceChildren(...SPECIMEN_KINDS.map(k=>{const b=text('button',k);b.type='button';b.setAttribute('aria-pressed',specimen.kind===k);b.onclick=()=>{specimen.kind=specimen.kind===k?'':k;$('specimenKind').value='';renderSpecimenKinds();};return b;}));
+}
+async function showSpecimenCurrent(){
+ const info=projectInfo(currentProject),day=activeDay,el=$('specimenCurrent');
+ if(!hasToken()){el.textContent='按「取號」時會登入 Google，再從清冊接著編號。';return;}
+ el.textContent='正在讀取清冊…';
+ try{const n=currentSeq(await readSheet(info.specimenSheet,'A:B'),day);el.textContent=n?`今天目前編到 ${specimenNumber(day,n)}`:`今天還沒有標本，下一包是 ${specimenNumber(day,1)}`;}
+ catch(e){el.textContent=`讀不到清冊：${e.message}`;}
+}
+function openSpecimen(){
+ const info=projectInfo(currentProject);if(!info.specimenSheet)return;
+ const list=dayPhotos().sort((a,b)=>photoTime(b)-photoTime(a)),pick=selected.size===1?[...selected][0]:null;
+ specimen={photos:list,index:Math.max(0,list.findIndex(p=>p.id===pick)),bags:1,kind:'',busy:false};
+ $('specimenBags').textContent='1';$('specimenKind').value=$('specimenCount').value=$('specimenNote').value='';
+ $('specimenRecorder').value=safeGetLocalStorage()?.getItem(SPECIMEN_RECORDER_KEY)||'';
+ $('specimenStatus').textContent='';$('specimenClaim').disabled=false;
+ let last=null;try{last=JSON.parse(safeGetLocalStorage()?.getItem(SPECIMEN_LAST_KEY)||'null');}catch{}
+ $('specimenResult').hidden=!last;if(last){$('specimenResult').replaceChildren(text('span',`上次取號（${last.at}）`),text('strong',last.numbers.join('、')));}
+ renderSpecimenPhoto();renderSpecimenKinds();$('specimenDialog').showModal();showSpecimenCurrent();
+}
+async function claimSpecimen(){
+ if(specimen.busy)return;
+ const info=projectInfo(currentProject),p=specimen.photos[specimen.index],status=$('specimenStatus');
+ const recorder=$('specimenRecorder').value.trim(),kind=$('specimenKind').value.trim()||specimen.kind;
+ if(!p){status.textContent='今天還沒有照片，請先拍照再取號。';return;}
+ if(!recorder){status.textContent='請填紀錄人。';$('specimenRecorder').focus();return;}
+ const hasCoords=compactCoordinates(p.location)!=='座標未取得';
+ if(!hasCoords&&!confirm('這張照片沒有座標，仍要取號嗎？'))return;
+ specimen.busy=true;$('specimenClaim').disabled=true;status.textContent='正在取號，寫進清冊…';
+ try{
+  await authorize();
+  const day=workDayOf(p),token=crypto.randomUUID(),f=n=>n.toFixed(7).replace(/\.?0+$/,'');
+  const rows=specimenRows({day,time:hhmm(photoTime(p)),area:specimenArea(p),latitude:hasCoords?f(p.location.latitude):'',longitude:hasCoords?f(p.location.longitude):'',kind,count:$('specimenCount').value.trim(),note:$('specimenNote').value.trim(),recorder,bags:specimen.bags,token});
+  const mine=await claimSpecimens(specimenSheetApi(info.specimenSheet),{day,rows,token});
+  const numbers=mine.map(m=>m.number);
+  safeGetLocalStorage()?.setItem(SPECIMEN_RECORDER_KEY,recorder);
+  safeGetLocalStorage()?.setItem(SPECIMEN_LAST_KEY,JSON.stringify({numbers,at:new Date().toLocaleString()}));
+  $('specimenResult').hidden=false;$('specimenResult').replaceChildren(text('span',`請把號碼寫在袋子上（${numbers.length} 包）`),text('strong',numbers.join('、')));
+  $('specimenCurrent').textContent=`今天目前編到 ${numbers.at(-1)}`;
+  status.textContent='號碼已寫進清冊。正在上傳照片…';
+  try{
+   const original=assets.find(a=>a.id===p.id)?.original;if(!original)throw Error('本機找不到原始照片');
+   const blob=await preparePhotoForDrive(p,original,{applyCrop:false});
+   const stem=numbers.length>1?`${numbers[0]}~${numbers.at(-1).slice(-2)}`:numbers[0];
+   const file=await uploadOriginalPhoto(p,blob,info.specimenPhotoFolder,formatPhotoFileName(p,stem));
+   const link=file.webViewLink||`https://drive.google.com/file/d/${file.id}/view`;
+   await updateSheet(info.specimenSheet,mine.map(m=>({range:`J${m.row}`,values:[[link]]})));
+   status.textContent='號碼與照片都已寫進清冊。';
+  }catch(e){status.textContent=`號碼有效（已在清冊）；照片沒有上傳成功：${e.message}。可稍後自己補到清冊。`;}
+ }catch(e){status.textContent=`取號失敗：${e.message}`;}
+ finally{specimen.busy=false;$('specimenClaim').disabled=false;}
+}
+$('openSpecimen').onclick=openSpecimen;
+$('closeSpecimen').onclick=()=>{releaseImages('reference');$('specimenDialog').close();};
+$('specimenLess').onclick=()=>{specimen.bags=Math.max(1,specimen.bags-1);$('specimenBags').textContent=String(specimen.bags);};
+$('specimenMore').onclick=()=>{specimen.bags=Math.min(20,specimen.bags+1);$('specimenBags').textContent=String(specimen.bags);};
+$('specimenKind').oninput=()=>{if($('specimenKind').value.trim()&&specimen.kind){specimen.kind='';renderSpecimenKinds();}};
+$('specimenClaim').onclick=claimSpecimen;
 // pick：從五要素「座標 ✗」進來，先開紀錄集，點一張照片就把「（緯度,經度）」貼到這條最後並回到作業項目。
 async function openCoordinateAlbum({source='monWorkScope',pick=false}={}){
  const context=phraseContext('monitoring');if(!context||$('coordinateAlbumDialog').open)return;

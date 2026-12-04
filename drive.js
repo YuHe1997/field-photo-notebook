@@ -209,6 +209,12 @@ export async function uploadOriginalPhoto(photo,blob,folderId=null,fileName=form
  return res;
 }
 
+// 試算表（監看標本清冊）：沿用同一個 drive 授權，Sheets API 接受 drive 權限範圍。值一律 RAW，避免「1151204-03」被當成數字或日期。
+const SHEETS='https://sheets.googleapis.com/v4/spreadsheets/';
+export async function readSheet(id,range){const r=await api(`${SHEETS}${encodeURIComponent(id)}/values/${encodeURIComponent(range)}`);return r.values??[];}
+export async function appendSheetRows(id,values){return api(`${SHEETS}${encodeURIComponent(id)}/values/A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,{method:'POST',headers:{'Content-Type':'application/json; charset=UTF-8'},body:JSON.stringify({values})});}
+export async function updateSheet(id,data){return api(`${SHEETS}${encodeURIComponent(id)}/values:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json; charset=UTF-8'},body:JSON.stringify({valueInputOption:'RAW',data})});}
+
 async function docsApi(url,options={}){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
  try{return await api(url,{...options,signal:controller.signal});}finally{clearTimeout(timer);}
