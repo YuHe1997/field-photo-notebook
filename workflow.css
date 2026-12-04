@@ -1018,3 +1018,4 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .munsell-chip { min-height: 48px !important; padding: 2px !important; border: 1px solid rgba(35, 31, 24, .3) !important; border-radius: 8px !important; font-size: 13px; font-weight: 700; }
 .munsell-chip[aria-pressed="true"] { outline: 3px solid var(--clay) !important; outline-offset: 2px; }
 .work-chips { margin: 6px 0 2px; }
+.work-hint { border-style: dashed !important; background: #fff8ec !important; }

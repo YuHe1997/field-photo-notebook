@@ -56,7 +56,7 @@ export function suggestWork({text='',caret=null,records=[],limit=8}={}){
  if(!(limit>0))return [];
  const s=String(text??''),frag=workFragment(s,caret),own=ownPhrases(records);
  // Still filling a phrase's blanks (「滯洪池開挖80～__公分」): no suggestions until they are done.
- if(frag.text.includes(SLOT))return [];
+ if(frag.text.includes(SLOT)||nextBlank(s,frag.end))return [];
  const known=t=>KNOWN.has(t)||own.includes(t);
  const fragNorm=normalizeWork(frag.text);
  // Professional wording (施工綱要規範、計畫書) before the reports' own wording; this project's saved texts before both.

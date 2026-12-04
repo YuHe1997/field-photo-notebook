@@ -12,6 +12,7 @@ import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
 import {suggestWork,acceptWork,nextBlank} from './nanke-work-suggest.js';
+import {factHints,acceptHint} from './nanke-work-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
@@ -1904,9 +1905,19 @@ function workRecords(){
 const workCaret=input=>input.selectionStart>=input.value.length?null:input.selectionStart;
 function renderWorkChips(id){
  const input=$(id),bar=$(id+'Chips');
- const items=isNanke()&&document.activeElement===input?suggestWork({text:input.value,caret:workCaret(input),records:workRecords()}):[];
- bar.replaceChildren(...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptWorkChip(id,phrase))));
- bar.hidden=!items.length;bar.scrollLeft=0;
+ const on=isNanke()&&document.activeElement===input,records=on?workRecords():[],caret=workCaret(input);
+ // 這條還缺的要素（位置、範圍深度、土方去向、機具、方向）排在前面，樣式不同；再來是接龍建議。
+ const hints=on?factHints({text:input.value,caret,records}):[],items=on?suggestWork({text:input.value,caret,records}):[];
+ const hintChips=hints.map(h=>{const b=makeSuggestChip(h.label,()=>acceptWorkHint(id,h));b.classList.add('work-hint');return b;});
+ bar.replaceChildren(...hintChips,...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptWorkChip(id,phrase))));
+ bar.hidden=!bar.children.length;bar.scrollLeft=0;
+}
+function acceptWorkHint(id,hint){
+ const input=$(id),r=acceptHint(input.value,workCaret(input),hint);
+ input.value=r.text;
+ if(document.activeElement!==input)input.focus({preventScroll:true});
+ input.setSelectionRange(...(r.select??[r.caret,r.caret]));
+ input.dispatchEvent(new Event('input',{bubbles:true}));
 }
 // A phrase with a measurement blank selects 「__」 so the depth is typed straight in.
 function acceptWorkChip(id,phrase){
