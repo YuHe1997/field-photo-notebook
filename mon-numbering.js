@@ -293,6 +293,15 @@ export function strataLabel(lineText) {
   const first = String(lineText ?? '').split(/[，,。；;]/)[0].replace(/[（(]座標[^）)]*[）)]/g, '').replace(/約?[0-9０-９.．~～\-－至到]+\s*(?:公分|公尺|cm|m)/g, '').replace(/^進行/, '').trim();
   return first.length > 24 ? first.slice(0, 24) : first;
 }
+// 土質土色開頭跟著作業項目走（老闆 12-04「和施工項目那邊同步」）：
+// 已有開頭（「…：」前不像土色描述）就換成現在的作業項目；沒有開頭就補上；土色內容不動。
+const NOT_LABEL = /土色|土質|地表|公分|公尺|[0-9０-９]+\s*(?:cm|m)|為/;
+export function withLabel(line, label) {
+  const m = String(line ?? '').match(/^([ \t]*)([^：:\n]{1,30})([：:])(.*)$/);
+  if (m && !NOT_LABEL.test(m[2])) return m[2].trim() === label ? line : `${m[1]}${label}${m[3]}${m[4]}`;
+  const body = String(line ?? '').replace(/^[ \t]+/, '');
+  return body ? `${label}：${body}` : line;
+}
 const LABEL_ONLY = /^[ \t]*[^：:\n]{1,30}[：:][ \t]*$/;
 
 export function synchronizeStrataColumn(currentText, activeKeys, labels = null) {
@@ -393,6 +402,7 @@ export function synchronizeStrataColumn(currentText, activeKeys, labels = null) 
       for (const entry of entries) {
         // 空白的舊編號（「1.(1) 」）補上這條的開頭；有寫任何字就不動。
         if (labels?.get(key) && entries.length === 1 && entry.lines.length === 1 && !(entry.lines[0] ?? '').trim()) outputBlocks.push(stub(key));
+        else if (labels?.get(key) && entries.length === 1) outputBlocks.push(formatEntry({ ...entry, lines: [withLabel(entry.lines[0] ?? '', labels.get(key)), ...entry.lines.slice(1)] }, key, false));
         else outputBlocks.push(formatEntry(entry, key, false));
       }
     } else {

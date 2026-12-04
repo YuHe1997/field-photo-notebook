@@ -11,7 +11,7 @@ import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLay
 import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
-import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB} from './nanke-work-suggest.js';
+import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,STRATA_SUMMARY_DB} from './nanke-work-suggest.js';
 import {factHints,acceptHint} from './nanke-work-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
@@ -33,6 +33,7 @@ import {
 } from './mon-draft.js';
 import {
   parseWorkScope,
+  normalizeFullwidth,
   synchronizeBothStrata,
   getNextMainNumber,
   getNextChildNumber,
@@ -1911,16 +1912,26 @@ function workAreas(id){
 }
 const workCaret=input=>input.selectionStart>=input.value.length?null:input.selectionStart;
 // 土質土色：本機各日草稿的土質土色優先，再來是土色片語庫（不混作業項目、不出五要素）。
-function strataRecords(){
+function strataRecords(field='strataDesc'){
  const s=safeGetLocalStorage(),drafts=[];
- try{for(let i=0;i<(s?.length??0);i++){const k=s.key(i),m=/^field-mon-form-(\d{4}-\d{2}-\d{2})$/.exec(k??'');if(!m)continue;try{const d=JSON.parse(s.getItem(k));if(typeof d?.strataDesc==='string')drafts.push([m[1],d.strataDesc]);}catch{}}}catch{}
+ try{for(let i=0;i<(s?.length??0);i++){const k=s.key(i),m=/^field-mon-form-(\d{4}-\d{2}-\d{2})$/.exec(k??'');if(!m)continue;try{const d=JSON.parse(s.getItem(k));if(typeof d?.[field]==='string')drafts.push([m[1],d[field]]);}catch{}}}catch{}
  // 每條開頭的「滯1北側開挖：」是作業項目，不當土色片語。
  return drafts.sort((a,b)=>a[0].localeCompare(b[0])).map(([,text])=>({text:text.replace(/^([ \t]*[0-9０-９]+[.．]?[（(][0-9０-９]+[）)])[ \t]*[^：:\n]{1,30}[：:]/gm,'$1 ')}));
 }
+// 游標所在那一行的編號（「1.(2) 」→「1.(2)」）。
+function strataKeyAt(text,caret){
+ const s=String(text??''),start=s.lastIndexOf('\n',Math.max(0,caret-1))+1,m=s.slice(start).match(/^[ \t]*([0-9０-９]+)[ \t]*[.．]?[ \t]*[（(]([0-9０-９]+)[）)]/);
+ return m?`${Number(normalizeFullwidth(m[1]))}.(${Number(normalizeFullwidth(m[2]))})`:null;
+}
 function renderWorkChips(id){
  const input=$(id),bar=$(id+'Chips');
- if(id==='monStrata'){
-  const on=isNanke()&&document.activeElement===input,items=on?suggestWork({text:input.value,caret:workCaret(input),records:strataRecords(),db:STRATA_DB}):[];
+ if(id==='monStrata'||id==='monStrataSummary'){
+  const summary=id==='monStrataSummary',on=isNanke()&&document.activeElement===input;
+  let items=on?suggestWork({text:input.value,caret:workCaret(input),records:strataRecords(summary?'strataSummary':'strataDesc'),db:summary?STRATA_SUMMARY_DB:STRATA_DB}):[];
+  // 地層堆積：這條對應的作業項目有挖就先給「原堆積」，沒有挖（整地、圍籬）先給「未下挖」。
+  // 這條已經寫完（句號結尾）就不再出建議。
+  if(summary){const at=input.selectionStart,line=input.value.slice(input.value.lastIndexOf('\n',Math.max(0,at-1))+1,at);if(/[。.]\s*$/.test(line)&&!/^[ \t]*[0-9０-９]+[.．]?$/.test(line.trim()))items=[];}
+  if(summary&&items.length){const key=strataKeyAt(input.value,input.selectionStart),work=key&&parseWorkScope($('monWorkScope').value).items.find(i=>i.key===key)?.lineText;if(work){const dug=/挖|溝|鑽|掘/.test(work)&&!/未下挖|無下挖|未開挖/.test(work),first=dug?'原堆積':'未下挖';items=[...items.filter(i=>i.text===first),...items.filter(i=>i.text!==first)];}}
   bar.replaceChildren(...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptWorkChip(id,phrase))));
   bar.hidden=!bar.children.length;bar.scrollLeft=0;return;
  }
@@ -1942,13 +1953,15 @@ function acceptWorkHint(id,hint){
 }
 // A phrase with a measurement blank selects 「__」 so the depth is typed straight in.
 function acceptWorkChip(id,phrase){
+ // 地層堆積一條就是一句（「未下挖。」），點了直接補句號。
+ if(id==='monStrataSummary'&&!/[。.]$/.test(phrase))phrase+='。';
  const input=$(id),r=acceptWork(input.value,workCaret(input),phrase);
  input.value=r.text;
  if(document.activeElement!==input)input.focus({preventScroll:true});
  input.setSelectionRange(...(r.select??[r.caret,r.caret]));
  input.dispatchEvent(new Event('input',{bubbles:true}));
 }
-for(const id of ['monWorkScope','engineering','monStrata']){
+for(const id of ['monWorkScope','engineering','monStrata','monStrataSummary']){
  const input=$(id);
  input.addEventListener('input',e=>{if(!e.isComposing)renderWorkChips(id);});
  input.addEventListener('compositionend',()=>renderWorkChips(id));
@@ -1996,6 +2009,19 @@ $('addMainItem').onclick = () => {
  }
  ta.dispatchEvent(new Event('input', {bubbles: true}));
  syncStrataBoth(false);
+};
+// 一鍵清除（老闆 12-04）：作業項目連同地層堆積、土質土色一起清空；先備份，可用「還原上一份表單備份」復原。
+$('clearWorkScope').onclick=()=>{
+ if(monitoringWorking||uploadingPhotos||dayTransitioning)return;
+ const day=displayedDay(),current=readMonInputs(true);
+ if(![current.workScope,current.strataSummary,current.strataDesc].some(v=>v.trim())){say('作業項目與地層欄位已經是空的。');return;}
+ if(!confirm('清除「作業項目、範圍與深度」「地層堆積」「土質、土色」三欄？\n其他欄位不動；清除前會先備份，可按「還原上一份表單備份」復原。'))return;
+ try{
+  preserveTemplateForm(day,current);
+  const saved=monDraftManager.saveDraft(day,{...current,workScope:'',strataSummary:'',strataDesc:''});fillMonInputs(saved.data);
+  monDraftManager.setStatus(day,{status:saved.success?'已清除作業項目與地層兩欄；可按「還原上一份表單備份」復原。':'已清除，但草稿尚未儲存成功；清除前備份已保留。',isError:!saved.success,isUnsaved:!saved.success});
+  updateMonStatusUI();$('monSyncNotice').hidden=true;$('monWorkScope').focus();
+ }catch(e){say('清除未完成：'+e.message);}
 };
 $('addChildItem').onclick = () => {
  const ta = $('monWorkScope');
@@ -2265,7 +2291,7 @@ function showDailySource(sourceId){
 }
 function monitoringControls(){
  const busy=monitoringWorking||uploadingPhotos||dayTransitioning;
- for(const id of [...Object.values(MON_FIELDS),'addMainItem','addChildItem','syncStrata','monRetrySave','monOverwriteConflict','monOverwriteCorrupt'])$(id).disabled=dayTransitioning;
+ for(const id of [...Object.values(MON_FIELDS),'addMainItem','addChildItem','clearWorkScope','syncStrata','monRetrySave','monOverwriteConflict','monOverwriteCorrupt'])$(id).disabled=dayTransitioning;
  for(const id of ['viewPhotoCoordinates','exportMonDocx','uploadDrive','uploadPhotosToDrive','browseMonitoringDriveFolders','browseDriveFolders','driveFolder','photoDriveFolder','monitoringAutoDailySubfolder','autoDailySubfolder','connectDrive','switchGoogleAccount','masterDocUrl','masterTab','checkMaster','photoAlsoDoc','fillMonTemplate','restoreMonTemplate','loginMonthMaster','browseMasterDocuments'])$(id).disabled=busy;
  refreshStandaloneOptions();refreshPrevLocal();
  $('fillMonTemplate').disabled=busy||!masterReady();$('fillDisabledReason').hidden=masterReady();$('finishMasterSetup').disabled=busy||!masterReady();refreshMasterSelection();

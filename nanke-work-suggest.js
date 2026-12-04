@@ -78,6 +78,7 @@ function byArea(items,scorer,own=[]){
 
 // 土質土色用自己的片語庫（WORK_DB.strata），作業項目與工程描述用 WORK_DB。
 export const STRATA_DB=Object.freeze({clauses:[],seeds:WORK_DB.strata?.seeds??[],follows:WORK_DB.strata?.follows??{}});
+export const STRATA_SUMMARY_DB=Object.freeze({clauses:[],seeds:WORK_DB.strataSummary?.seeds??[],follows:WORK_DB.strataSummary?.follows??{}});
 const knownSets=new WeakMap();
 const knownOf=db=>{if(!knownSets.has(db))knownSets.set(db,new Set([...db.clauses,...db.seeds]));return knownSets.get(db);};
 
