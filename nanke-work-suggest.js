@@ -59,7 +59,8 @@ export function suggestWork({text='',caret=null,records=[],limit=8}={}){
  if(frag.text.includes(SLOT))return [];
  const known=t=>KNOWN.has(t)||own.includes(t);
  const fragNorm=normalizeWork(frag.text);
- const lists=[own,WORK_DB.clauses,WORK_DB.seeds];
+ // Professional wording (施工綱要規範、計畫書) before the reports' own wording; this project's saved texts before both.
+ const lists=[own,WORK_DB.seeds,WORK_DB.clauses];
  const seen=new Set(),result=[];
  const push=(t,label)=>{if(!t||seen.has(t)||t===frag.text||t===fragNorm)return false;seen.add(t);result.push(label&&label!==t?{text:t,label}:{text:t});return result.length>=limit;};
  if(frag.text&&!known(fragNorm)){
@@ -73,7 +74,9 @@ export function suggestWork({text='',caret=null,records=[],limit=8}={}){
  const before=workClauses(s.slice(0,frag.text?frag.end:frag.start)),prev=before.at(-1),used=new Set(workClauses(s));
  // 「滯洪池開挖__～__公分」 with no chain of its own continues like the known item it starts with (「滯洪池開挖」).
  const base=prev&&!WORK_DB.follows[prev]?Object.keys(WORK_DB.follows).filter(k=>k.length>=3&&prev.startsWith(k)).sort((a,b)=>b.length-a.length)[0]:null;
- const candidates=prev?[...ownFollows(records,prev),...(WORK_DB.follows[prev]??[]),...(base?WORK_DB.follows[base]:[]),...own,...WORK_DB.clauses,...WORK_DB.seeds]:[...own,...WORK_DB.clauses,...WORK_DB.seeds];
+ // A new line starts with the contractors; otherwise professional items before the reports' wording.
+ const contractors=WORK_DB.clauses.filter(isContractor),rest=[...WORK_DB.seeds,...WORK_DB.clauses];
+ const candidates=prev?[...ownFollows(records,prev),...(WORK_DB.follows[prev]??[]),...(base?WORK_DB.follows[base]:[]),...own,...rest]:[...own,...contractors,...rest];
  for(const c of candidates){if(used.has(c)||prev&&isContractor(c)&&!isContractor(prev))continue;if(push(c))break;}
  return result;
 }
