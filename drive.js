@@ -135,8 +135,34 @@ export function rocDayName(day){
  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(day||'');if(!m||Number(m[1])<1912)throw new DriveError('input','工作日格式無效。');
  return `${Number(m[1])-1911}${m[2]}${m[3]}`;
 }
+// 老闆 12-04：有人把「上傳到」選成某一天的資料夾（1151103），之後每天的資料夾都被建在 1151103 裡面。
+// 上層若是日期資料夾就往上一層；若是別的月份資料夾（115年11月監看紀錄、11511），改用同一層這個月的那個（沒有就建）。
+export const isDayFolderName=name=>/^\d{7}$/.test(String(name??'').trim());
+export function monthFolderName(name,day){
+ const n=String(name??'').trim(),d=rocDayName(day),y=d.slice(0,3),m=d.slice(3,5);
+ let r=n.match(/^(\d{3})(\d{2})$/);
+ if(r)return r[1]===y&&r[2]===m?null:y+m;
+ r=n.match(/^(\d{3})年(\d{1,2})月(.*)$/);
+ if(!r)return null;
+ if(Number(r[1])===Number(y)&&Number(r[2])===Number(m))return null;
+ return `${y}年${Number(m)}月${r[3]}`;
+}
+async function folderInfo(id){return api(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,parents&supportsAllDrives=true`);}
+async function ensureNamedFolder(parentId,name){
+ const found=(await listSubfolders(parentId)).find(f=>f.name===name);
+ return found??await createFolder(name,parentId);
+}
+export async function dailyFolderParent(parentId,day){
+ if(!parentId)return parentId;
+ let folder=await folderInfo(parentId);
+ for(let i=0;i<3&&isDayFolderName(folder.name)&&folder.parents?.[0];i++)folder=await folderInfo(folder.parents[0]);
+ const month=monthFolderName(folder.name,day);
+ if(month&&folder.parents?.[0])return (await ensureNamedFolder(folder.parents[0],month)).id;
+ return folder.id;
+}
 export async function ensureDailyFolder(parentId,day){
  const folderName=rocDayName(day);
+ parentId=await dailyFolderParent(parentId,day);
  const existing=await listSubfolders(parentId);
  const found=existing.find(f=>f.name===folderName);
  if(found)return found;
