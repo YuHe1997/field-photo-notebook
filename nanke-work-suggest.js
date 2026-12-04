@@ -49,15 +49,42 @@ function rank(records,pick){
 const ownPhrases=records=>rank(records,cs=>cs);
 const ownFollows=(records,prev)=>rank(records,cs=>cs.flatMap((c,i)=>c===prev&&cs[i+1]&&!isContractor(cs[i+1])?[cs[i+1]]:[]));
 
+// 照片所在區域（區域參考算出的名稱與權重）：提到這些區的片語往前，只提到別區的往後，沒提到區的不動。
+// 交界兩區都有照片時按權重輪流排（6:4 大約每 5 個裡 3 個、2 個），兩區都看得到；
+// 同一區裡維持原順序（本案自己寫過的 → 專業用語 → 月報寫法），也就是參考歷史紀錄。
+// 區界資料寫「產(一)-1」，月報多寫全形「產（一）-1」：括號全半形都算。
+const escape=t=>t.replace(/[(（]/g,'[（(]').replace(/[)）]/g,'[）)]');
+const areaPattern=name=>new RegExp(name.length===1?'「'+name+'」|'+name+'區':escape(name)+'(?![0-9０-９])');
+const OTHER_AREA=/(?:滯|停|綠|環|綜)[0-9０-９]|產[（(]一[）)]-?[0-9０-９]|「[水電]」|[水電]區/;
+export function areaScorer(areas){
+ const list=(areas??[]).filter(a=>a?.name&&a.weight>0).sort((a,b)=>b.weight-a.weight).map(a=>({re:areaPattern(a.name),weight:a.weight}));
+ if(!list.length)return null;
+ // 片語屬於它提到的、權重最高的那一區；只提到別區回 -1，沒提到區回 null。
+ const areaOf=text=>{const i=list.findIndex(a=>a.re.test(text));return i>=0?i:OTHER_AREA.test(text)?-1:null;};
+ return {list,areaOf};
+}
+function byArea(items,scorer,own=[]){
+ if(!scorer)return items;
+ const buckets=scorer.list.map(()=>[]),plain=[],others=[];
+ for(const t of items){const i=scorer.areaOf(t);(i===null?plain:i<0?others:buckets[i]).push(t);}
+ // 同一區裡，自己寫過的（寫越多次越前面）先出。
+ const rankOf=t=>{const i=own.indexOf(t);return i<0?Infinity:i;};
+ for(const b of buckets)b.sort((x,y)=>rankOf(x)-rankOf(y));
+ // 平滑加權輪流：每輪各區加上自己的權重，分數最高的出一個、扣掉總權重。
+ const out=[],credit=scorer.list.map(()=>0),total=scorer.list.reduce((n,a)=>n+a.weight,0);
+ while(buckets.some(b=>b.length)){let best=-1;scorer.list.forEach((a,i)=>{if(!buckets[i].length)return;credit[i]+=a.weight;if(best<0||credit[i]>credit[best])best=i;});credit[best]-=total;out.push(buckets[best].shift());}
+ return [...out,...plain,...others];
+}
+
 const BANK=Object.freeze([...WORK_DB.clauses,...WORK_DB.seeds]);
 const KNOWN=new Set(BANK);
 
-export function suggestWork({text='',caret=null,records=[],limit=8}={}){
+export function suggestWork({text='',caret=null,records=[],areas=[],limit=8}={}){
  if(!(limit>0))return [];
  const s=String(text??''),frag=workFragment(s,caret),own=ownPhrases(records);
  // Still filling a phrase's blanks (「滯洪池開挖80～__公分」): no suggestions until they are done.
  if(frag.text.includes(SLOT)||nextBlank(s,frag.end))return [];
- const known=t=>KNOWN.has(t)||own.includes(t);
+ const known=t=>KNOWN.has(t)||own.includes(t),scorer=areaScorer(areas);
  const fragNorm=normalizeWork(frag.text);
  // Professional wording (施工綱要規範、計畫書) before the reports' own wording; this project's saved texts before both.
  const lists=[own,WORK_DB.seeds,WORK_DB.clauses];
@@ -66,10 +93,10 @@ export function suggestWork({text='',caret=null,records=[],limit=8}={}){
  if(frag.text&&!known(fragNorm)){
   const starts=[],has=[];
   for(const list of lists)for(const p of list){if(p.startsWith(frag.text))starts.push(p);else if(p.includes(frag.text))has.push(p);}
-  for(const p of starts)if(push(p))return result;
+  for(const p of byArea(starts,scorer,own))if(push(p))return result;
   // Borrow only on two or more characters (one character, 「地」, pulls in 「地面作業」), and never across a direction: 「北基地」 must not take 「…基地排水銜接蔗埕排水0支線」 from 南基地.
   for(const [suffix,cont] of suffixContinuations(frag.text,lists))if(suffix.length>=2&&/[^0-9０-９.．~～\-_ ]/.test(suffix)&&!/[東西南北]/.test(frag.text.at(-suffix.length-1)??'')&&push(frag.text.slice(0,frag.text.length-suffix.length)+cont,cont))return result;
-  for(const p of has)if(push(p))return result;
+  for(const p of byArea(has,scorer,own))if(push(p))return result;
   return result;
  }
  const before=workClauses(s.slice(0,frag.text?frag.end:frag.start)),prev=before.at(-1),used=new Set(workClauses(s));
@@ -77,7 +104,7 @@ export function suggestWork({text='',caret=null,records=[],limit=8}={}){
  const base=prev&&!WORK_DB.follows[prev]?Object.keys(WORK_DB.follows).filter(k=>k.length>=3&&prev.startsWith(k)).sort((a,b)=>b.length-a.length)[0]:null;
  // A new line starts with the contractors; otherwise professional items before the reports' wording.
  const contractors=WORK_DB.clauses.filter(isContractor),rest=[...WORK_DB.seeds,...WORK_DB.clauses];
- const candidates=prev?[...ownFollows(records,prev),...(WORK_DB.follows[prev]??[]),...(base?WORK_DB.follows[base]:[]),...own,...rest]:[...own,...contractors,...rest];
+ const candidates=prev?byArea([...ownFollows(records,prev),...(WORK_DB.follows[prev]??[]),...(base?WORK_DB.follows[base]:[]),...own,...rest],scorer,own):[...byArea(own,scorer,own),...contractors,...byArea(rest,scorer,own)];
  for(const c of candidates){if(used.has(c)||prev&&isContractor(c)&&!isContractor(prev))continue;if(push(c))break;}
  return result;
 }

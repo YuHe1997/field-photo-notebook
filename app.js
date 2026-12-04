@@ -1902,12 +1902,20 @@ function workRecords(){
  const saved=[...groups].sort((a,b)=>(a.updatedAt??a.createdAt??0)-(b.updatedAt??b.createdAt??0));
  return [...drafts.map(([,text])=>({text})),...saved.map(g=>({text:g.engineering??''}))];
 }
+// 照片所在區域：紀錄集看這組照片，作業項目看本工作日的照片。每張照片 1 票，分給它的候選區（座標在區內的 2 份、邊界附近的 1 份），交界兩區都有票。
+function workAreas(id){
+ const list=id==='engineering'?(edit?.photoIds??[]).map(pid=>photos.find(p=>p.id===pid)).filter(Boolean):dayPhotos(),votes=new Map();
+ for(const p of list){const r=areaReference(p);if(!r||!['within-reference','boundary','near-outside'].includes(r.status)||!r.candidates.length)continue;const total=r.candidates.reduce((n,c)=>n+(c.inside?2:1),0);for(const c of r.candidates)votes.set(c.name,(votes.get(c.name)??0)+(c.inside?2:1)/total);}
+ return [...votes].map(([name,weight])=>({name,weight}));
+}
 const workCaret=input=>input.selectionStart>=input.value.length?null:input.selectionStart;
 function renderWorkChips(id){
  const input=$(id),bar=$(id+'Chips');
  const on=isNanke()&&document.activeElement===input,records=on?workRecords():[],caret=workCaret(input);
  // 這條還缺的要素（位置、範圍深度、土方去向、機具、方向）排在前面，樣式不同；再來是接龍建議。
- const hints=on?factHints({text:input.value,caret,records}):[],items=on?suggestWork({text:input.value,caret,records}):[];
+ const areas=on?workAreas(id):[];
+ // 有要素提示時接龍只留 3 個，整排不必橫滑太遠。
+ const hints=on?factHints({text:input.value,caret,records,areas}):[],items=on?suggestWork({text:input.value,caret,records,areas,limit:hints.length?3:8}):[];
  const hintChips=hints.map(h=>{const b=makeSuggestChip(h.label,()=>acceptWorkHint(id,h));b.classList.add('work-hint');return b;});
  bar.replaceChildren(...hintChips,...items.map(({text:phrase,label})=>makeSuggestChip(label||phrase,()=>acceptWorkChip(id,phrase))));
  bar.hidden=!bar.children.length;bar.scrollLeft=0;

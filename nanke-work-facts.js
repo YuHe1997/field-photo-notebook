@@ -46,7 +46,7 @@ function topPlaces(records,limit=3){
 export const factsIn=content=>FACTS.filter(f=>f.has.test(content)).map(f=>f.key);
 
 // 這一條還缺、而且該補的要素建議。正在打字（片段還沒成為完整片語）時不出現，以免干擾補完。
-export function factHints({text='',caret=null,records=[],perFact=2,limit=5}={}){
+export function factHints({text='',caret=null,records=[],areas=[],perFact=2,limit=5}={}){
  const s=String(text??''),item=itemAt(s,caret);
  if(item.pos<item.end&&s.slice(item.pos,item.end).trim())return [];
  if(item.content.length<4||isContractor(item.content.replace(/[：:。]$/,''))||item.content.includes(SLOT))return [];
@@ -58,7 +58,9 @@ export function factHints({text='',caret=null,records=[],perFact=2,limit=5}={}){
  const c=item.content,earth=EARTHWORK.test(c);
  const wanted=['位置',...(earth?['範圍深度','土方去向']:[]),...(MACHINE_WORK.test(c)?['機具']:[]),...(ADVANCING.test(c)?['方向']:[])];
  // 整地類（沒有挖）先建議「表土推平未下挖」；開挖類先建議下挖深度。
- const options=key=>key==='位置'?topPlaces(records):key==='範圍深度'&&!/挖|溝|鑽孔/.test(c)?['表土推平未下挖','整地範圍約__公尺']:OPTIONS[key];
+ // 位置：照片所在區域優先（依權重），再補本案最常寫的位置。
+ const places=()=>[...new Set([...(areas??[]).filter(a=>a?.name&&a.weight>0).sort((a,b)=>b.weight-a.weight).map(a=>a.name.length===1?a.name+'區':a.name),...topPlaces(records)])].slice(0,3);
+ const options=key=>key==='位置'?places():key==='範圍深度'&&!/挖|溝|鑽孔/.test(c)?['表土推平未下挖','整地範圍約__公尺']:OPTIONS[key];
  // 先輪一遍各要素的第一個選項，再輪第二個：五個按鈕盡量涵蓋不同要素。
  const missing=wanted.filter(k=>!have.has(k));
  for(let i=0;i<perFact;i++)for(const key of missing){const t=options(key)[i];if(t)out.push({text:t,label:'補'+key+'：'+t,fact:key});}
