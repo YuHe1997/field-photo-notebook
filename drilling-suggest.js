@@ -100,17 +100,22 @@ function factLexicon(field,{seeds,render}){
   render
  };
 }
-const SURFACE_LEXICON=Object.freeze(factLexicon('surface',{seeds:SURFACE_SEEDS,render:text=>text}));
+// 專業鑽探紀錄的寫法（老闆 12-07；依 KNA ASB、七腳川實例整理，見 .yuhe/drill-facts-research.md）。
+// 不放進 drilling-phrases.js 的 SEEDS：那裡規定每句都要是同事寫過的原句。排在同事前四句之後，空白欄就看得到。
+export const PRO_SURFACE=Object.freeze(['整地後裸露地表','地表散佈陶片','地表未見遺物','雜草覆蓋能見度低','水田休耕','旱作田壟間','柏油鋪面破除後鑽探','水泥鋪面破除後鑽探']);
+export const PRO_END_REASON=Object.freeze(['{n}公分處遇地下水孔壁塌陷','已達生土','{n}公分以下遇硬層無法鑽進','{n}公分處遇水泥塊或建築廢料無法下鑽','遇石頭停止鑽探']);
+const withPro=(seeds,pro)=>[...new Set([...seeds.slice(0,4),...pro,...seeds.slice(4)])];
+const SURFACE_LEXICON=Object.freeze(factLexicon('surface',{seeds:withPro(SURFACE_SEEDS,PRO_SURFACE),render:text=>text}));
 const DEPTH_SLOT=new RegExp(SLOT+'(?=\\s*(?:公分|cm))');
 // Known end reasons as templates: the seeds, and corpus phrases whose one blank is a depth (「__公分…」, 「__cm…」).
 // (drilling-phrases.js keeps an older seeds-only followDepth: that file is hash-locked by the 備註 database build.)
-const END_REASON_TEMPLATES=Object.freeze([...new Set([...END_REASON_SEEDS,...FACT_DB.endReason.clauses.filter(t=>t.split(SLOT).length===2&&DEPTH_SLOT.test(t)).map(t=>t.replace(SLOT,'{n}'))])]);
+const END_REASON_TEMPLATES=Object.freeze([...new Set([...END_REASON_SEEDS,...PRO_END_REASON,...FACT_DB.endReason.clauses.filter(t=>t.split(SLOT).length===2&&DEPTH_SLOT.test(t)).map(t=>t.replace(SLOT,'{n}'))])]);
 // An end reason still worded exactly as a known phrase filled with the depth follows the hole depth; one the user edited stays as typed.
 export function followDepth(endReason,oldDepth,newDepth){
  const template=oldDepth!==newDepth&&END_REASON_TEMPLATES.find(t=>fillDepth(t,oldDepth)===endReason&&t.includes('{n}'));
  return template?fillDepth(template,newDepth):endReason;
 }
-const endReasonLexicon=depth=>factLexicon('endReason',{seeds:END_REASON_SEEDS.map(t=>fillDepth(t,0)),render:text=>depth>0?text.replace(DEPTH_SLOT,String(depth)):text});
+const endReasonLexicon=depth=>factLexicon('endReason',{seeds:withPro(END_REASON_SEEDS,PRO_END_REASON).map(t=>fillDepth(t,0)),render:text=>depth>0?text.replace(DEPTH_SLOT,String(depth)):text});
 
 const stripTone=text=>TONE_PREFIXES.reduce((v,p)=>v.startsWith(p)&&v.length>p.length?v.slice(p.length):v,text);
 

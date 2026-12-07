@@ -64,6 +64,7 @@ function checkPhotoIds(ids,label){
 const checkCorePhotos=raw=>checkPhotoIds(raw.corePhotoIds===undefined?(raw.corePhotoId===null?[]:[raw.corePhotoId]):raw.corePhotoIds,'土芯照');
 export const holePhotoIds=hole=>[...hole.surfacePhotoIds,...hole.corePhotoIds];
 // surface (地表現況) and endReason (終孔原因) are hole facts; records older than them read as ''.
+// weather (天氣)、tool (鑽具與口徑)、groundwater (地下水位)：老闆 12-07 依專業鑽探紀錄加的每孔欄位，舊紀錄讀成 ''。
 const holeFact=(value,label)=>value===undefined?'':text(value,200,label);
 export function validateHole(raw){
  if(!raw||typeof raw!=='object')fail('鑽探孔格式無效');
@@ -72,7 +73,7 @@ export function validateHole(raw){
  if(!Array.isArray(raw.layers))fail('分層格式無效');
  if(!HOLE_STATUSES.includes(raw.status))fail('孔狀態格式無效');
  for(const key of ['createdAt','updatedAt'])if(!Number.isFinite(raw[key]))fail('時間格式無效');
- return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,surfacePhotoIds:checkPhotoIds(raw.surfacePhotoIds??[],'地表照'),corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
+ return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),weather:holeFact(raw.weather,'天氣'),tool:holeFact(raw.tool,'鑽具'),groundwater:holeFact(raw.groundwater,'地下水位'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,surfacePhotoIds:checkPhotoIds(raw.surfacePhotoIds??[],'地表照'),corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
 }
 // Holes from a TAR backup: every one valid and new, or the restore writes nothing. A backup without the field (older than Release 58) restores no holes.
 export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
@@ -87,7 +88,7 @@ export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
   seen.add(hole.id);return hole;
  });
 }
-export const newHole=({id,projectId,holeNo,workDay,siteName,now})=>validateHole({id,projectId,holeNo,workDay,siteName,surface:'',endReason:'',layers:[],status:'drilling',surfacePhotoIds:[],corePhotoIds:[],createdAt:now,updatedAt:now});
+export const newHole=({id,projectId,holeNo,workDay,siteName,weather,tool,now})=>validateHole({id,projectId,holeNo,workDay,siteName,surface:'',endReason:'',weather:weather??'',tool:tool??'',groundwater:'',layers:[],status:'drilling',surfacePhotoIds:[],corePhotoIds:[],createdAt:now,updatedAt:now});
 
 export const compareHoles=(a,b)=>a.holeNo.localeCompare(b.holeNo,'en',{numeric:true})||a.createdAt-b.createdAt;
 export const sortHoles=holes=>[...holes].sort(compareHoles);
@@ -147,9 +148,9 @@ export function holePosition(hole,photoLocation){
  return null;
 }
 export function holesCsv(holes,photoLabel=()=>'',photoLocation=()=>null){
- const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號','地表照編號','地表現況','終孔原因','手機GPS緯度','手機GPS經度','GPS精度m','GPS來源'],...sortHoles(holes).map(h=>{
+ const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號','地表照編號','地表現況','終孔原因','天氣','鑽具','地下水位','手機GPS緯度','手機GPS經度','GPS精度m','GPS來源'],...sortHoles(holes).map(h=>{
   const at=holePosition(h,photoLocation);
-  return [h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoIds.map(photoLabel).join('、'),h.surfacePhotoIds.map(photoLabel).join('、'),h.surface,h.endReason,...at?[at.latitude.toFixed(7),at.longitude.toFixed(7),String(Math.round(at.accuracyM)),at.from]:['','','','']];
+  return [h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoIds.map(photoLabel).join('、'),h.surfacePhotoIds.map(photoLabel).join('、'),h.surface,h.endReason,h.weather,h.tool,h.groundwater,...at?[at.latitude.toFixed(7),at.longitude.toFixed(7),String(Math.round(at.accuracyM)),at.from]:['','','','']];
  })];
  return '﻿'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }

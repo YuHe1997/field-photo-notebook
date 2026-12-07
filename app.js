@@ -1156,11 +1156,18 @@ function buildDrillingUI(){
  basicsFold.append(el('summary','drillingBasicsLine'),basics);basicsSet.append(text('legend','孔基本資料'),basicsFold);form.append(basicsSet);
  const holeNo=field(basics,'drillingHoleNo','孔號'),site=field(basics,'drillingSiteName','遺址名稱'),day=field(basics,'drillingWorkDay','鑽探日期','date');
  function factField(parent,id,label){const wrap=el('div','','','drilling-fact'),row=text('label',label),input=document.createElement('input');row.className='drilling-fact-field';input.type='text';input.id=id;input.maxLength=200;input.autocomplete='off';row.append(input);const chips=el('div',id+'Chips','','drilling-chips drilling-chips-scroll');chips.setAttribute('role','group');chips.setAttribute('aria-label',label+'常用');wrap.append(row,chips);parent.append(wrap);return input;}
+ // 天氣、鑽具、地下水位（老闆 12-07）：一個欄位一個值，點選項＝整個換掉；有「__」就選起來讓人打數字。
+ function pickField(parent,id,key,label){
+  const wrap=el('div','','','drilling-fact'),row=text('label',label),input=document.createElement('input');row.className='drilling-fact-field';input.type='text';input.id=id;input.maxLength=200;input.autocomplete='off';row.append(input);
+  const chips=el('div',id+'Chips','','drilling-chips drilling-chips-scroll');chips.setAttribute('role','group');chips.setAttribute('aria-label',label+'選項');wrap.append(row,chips);parent.append(wrap);
+  input.addEventListener('input',()=>{editDrillingHole({[key]:input.value.trim()});renderHolePicks();});
+ }
  // Photo blocks: 地表照 in the basics (before drilling), 土芯照 in 收孔 (the finished core, which marks the hole done).
  function photoBlock(parent,kind){const {label}=HOLE_PHOTOS[kind],input=document.createElement('input');input.type='file';input.accept='image/*';input.setAttribute('capture','environment');input.id=kind+'PhotoInput';input.className='drilling-file-input';input.tabIndex=-1;input.setAttribute('aria-hidden','true');
   const preview=el('div',kind+'PhotoPreview','','drilling-photo-preview');parent.append(preview,input,button(kind+'PhotoButton','拍'+label,()=>{if(!drillingWorking)input.click();}));
   input.onchange=()=>runDrilling(async()=>{const file=input.files[0];input.value='';if(file)await saveHolePhoto(kind,file);});}
  const surface=factField(basics,'drillingSurface','地表現況');photoBlock(basics,'surface');
+ for(const [id,key,label] of HOLE_PICKS.filter(p=>p[1]!=='groundwater'))pickField(basics,id,key,label);
  holeNo.maxLength=20;holeNo.autocomplete='off';holeNo.setAttribute('autocapitalize','characters');site.maxLength=100;site.autocomplete='off';
  holeNo.addEventListener('input',()=>editDrillingHole({holeNo:holeNo.value.trim()}));
  site.addEventListener('input',()=>{try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_SITE_KEY,currentProject),site.value.trim());}catch{}editDrillingHole({siteName:site.value.trim()});});
@@ -1206,6 +1213,7 @@ function buildDrillingUI(){
  const layerActions=el('div','','','drilling-layer-actions');layerActions.append(button('drillingAddLayer','加入此層',()=>runDrilling(submitLayer)),button('drillingCancelLayer','取消編輯',()=>{drillingForm=emptyLayerForm();drillingSuggestMode='next';saveLayerDraft();renderDrillingEditor();}));layerForm.append(layerActions);
  // 收孔: written when the hole ends, so it sits after the layers.
  const core=el('div','drillingCore','','drilling-core');core.append(text('h4','收孔'));form.append(core);
+ pickField(core,...HOLE_PICKS.find(p=>p[1]==='groundwater'));
  const endReason=factField(core,'drillingEndReason','終孔原因');photoBlock(core,'core');
  // Same chain as 備註: typing completes from that field's phrases, a finished phrase offers what usually follows. IME composition waits for compositionend.
  for(const [input,key] of [[surface,'surface'],[endReason,'endReason']]){
@@ -1272,7 +1280,7 @@ async function runDrilling(action){
 }
 async function openNewHole(){
  const last=[...drillingHoles].sort((a,b)=>a.createdAt-b.createdAt).at(-1);
- const hole=newHole({id:crypto.randomUUID(),projectId:currentProject,holeNo:last?nextHoleNo(last.holeNo):'A01',workDay:activeDay,siteName:readOptionalSetting(projectKey(DRILLING_SITE_KEY,currentProject))||'',now:Date.now()});
+ const hole=newHole({id:crypto.randomUUID(),projectId:currentProject,holeNo:last?nextHoleNo(last.holeNo):'A01',workDay:activeDay,siteName:readOptionalSetting(projectKey(DRILLING_SITE_KEY,currentProject))||'',tool:last?.tool??'',weather:last?.workDay===activeDay?last.weather:'',now:Date.now()});
  await saveDrillingHole(hole);openDrillingHole(hole.id);drillingSay(`已開新孔 ${holeName(hole)}；輸入第一層的底部深度`);
 }
 function readLayerDraft(id){
@@ -1288,6 +1296,8 @@ function saveLayerDraft(){
  try{const s=safeGetLocalStorage();if(!s||!drillingOpenId)return;if(blank)s.removeItem(drillingDraftKey(drillingOpenId));else s.setItem(drillingDraftKey(drillingOpenId),JSON.stringify(f));}catch{ /* The hole record itself is in IndexedDB. */ }
 }
 function openDrillingHole(id,{scroll=true}={}){
+ // 換孔前讓游標離開輸入框：還在焦點上的欄位不會被重填，會殘留上一孔的值（iPhone 點按鈕不會搶走焦點）。
+ if(id!==drillingOpenId&&$('drillingForm')?.contains(document.activeElement))document.activeElement.blur();
  drillingOpenId=id;try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_OPEN_KEY,currentProject),id);}catch{}
  const hole=drillingHole();drillingForm=readLayerDraft(id);if(drillingForm.index!==null&&drillingForm.index>=hole.layers.length)drillingForm.index=null;drillingSuggestMode='next';
  $('drillingBasics').open=!hole.layers.length;renderDrilling();$('drillingStatus').textContent='';if(scroll){tab('monitoring');$(hole.layers.length?'drillingLayerForm':'drillingEditor').scrollIntoView({block:'start'});}
@@ -1316,8 +1326,8 @@ function renderDrillingSummary(){const hole=drillingHole();if(hole)$('drillingHo
 function renderDrillingEditor(){
  const hole=drillingHole();if(!hole)return;
  renderDrillingSummary();renderBasicsLine(hole);
- for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay'],['drillingSurface','surface'],['drillingEndReason','endReason']])if(document.activeElement!==$(id))$(id).value=hole[key];
- renderHoleFacts();
+ for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay'],['drillingSurface','surface'],['drillingEndReason','endReason'],...HOLE_PICKS])if(document.activeElement!==$(id))$(id).value=hole[key];
+ renderHoleFacts();renderHolePicks();
  $('drillingDepth').textContent=hole.layers.length?`共 ${hole.layers.length} 層，目前深度 ${holeDepth(hole)} cm`:'尚無分層。';
  const list=$('drillingLayers');list.replaceChildren();
  hole.layers.forEach((l,i)=>{
@@ -1495,6 +1505,28 @@ function addNotePhrase(phrase){
  if(r.select){box.focus({preventScroll:true});box.setSelectionRange(...r.select);}
 }
 const HOLE_FACTS=Object.freeze([['drillingSurface','surface'],['drillingEndReason','endReason']]);
+const HOLE_PICKS=Object.freeze([['drillingWeather','weather','天氣'],['drillingTool','tool','鑽具'],['drillingGroundwater','groundwater','地下水位']]);
+const HOLE_PICK_SEEDS=Object.freeze({
+ weather:['晴','多雲','陰','小雨','雨後'],
+ tool:['手搖螺旋鑽，口徑__公分','半圓槽鑽，口徑__公分','機械鑽'],
+ groundwater:['未見地下水','__公分見地下水','__公分見地下水，孔壁塌陷']
+});
+// 本案其他孔用過的值優先（用得多的在前），再接標準選項。
+function holePickOptions(key,hole,current){
+ // 地下水位每孔的深度不同，別孔的值沒有參考價值：只列標準寫法。
+ const counts=new Map();if(key!=='groundwater')for(const h of drillingHoles)if(h.id!==hole.id&&h[key])counts.set(h[key],(counts.get(h[key])??0)+1);
+ return [...new Set([...[...counts].sort((a,b)=>b[1]-a[1]).map(([v])=>v),...HOLE_PICK_SEEDS[key]])].filter(v=>v!==current).slice(0,8);
+}
+function renderHolePicks(){
+ const hole=drillingHole();if(!hole)return;
+ for(const [id,key] of HOLE_PICKS){
+  $(id+'Chips').replaceChildren(...holePickOptions(key,hole,$(id).value.trim()).map(v=>makeSuggestChip(v,()=>{
+   const input=$(id);input.value=v;editDrillingHole({[key]:v});renderHolePicks();
+   const blank=firstSlot(v);if(blank){input.focus({preventScroll:true});input.setSelectionRange(...blank);}
+  })));
+  $(id+'Chips').scrollLeft=0;
+ }
+}
 const factCaret=input=>document.activeElement===input&&input.selectionStart<input.value.length?input.selectionStart:null;
 // Other holes only: this hole's own text is saved on every keystroke, and would read as a finished phrase while still being typed.
 function renderHoleFacts(){
