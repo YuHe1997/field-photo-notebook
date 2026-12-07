@@ -529,3 +529,17 @@ export function replaceRange(note,[start,end],text){
  const next=s.slice(0,a)+text+s.slice(b),slot=firstSlot(text);
  return {note:next,select:slot?[a+slot[0],a+slot[1]]:null,caret:a+text.length};
 }
+
+// 鑽探要素清單（老闆 12-07）用：這段備註已寫到哪些分類（判讀、鬆緊黏性、含水…）。
+export const noteFacets=note=>new Set(splitAllClauses(String(note??'')).map(facetOfClause).filter(Boolean));
+// 某一類的寫法：本案自己寫過的優先，再來是五案資料庫（依出現次數），最後是填空範本；已寫進備註的不再列。
+export function facetPhrases(facet,{note='',holes=[]}={}){
+ const used=new Set(splitAllClauses(String(note??'')));
+ const own=Array.isArray(holes)&&holes.length?choices(holes,'note').filter(c=>facetOfClause(c)===facet):[];
+ const seen=new Set(),out=[];
+ for(const t of [...own,...(DB_BY_FACET.get(facet)?.map(c=>c.t)??[]),...(DB_TEMPLATES[facet]??[])]){
+  if(!t||used.has(t)||seen.has(t))continue;
+  seen.add(t);out.push(t);
+ }
+ return out;
+}

@@ -13,6 +13,7 @@ import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
 import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,STRATA_SUMMARY_DB} from './nanke-work-suggest.js';
 import {factChecklist,acceptHint,insertCoordinates} from './nanke-work-facts.js';
+import {drillFactChecklist} from './drilling-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
@@ -1194,7 +1195,9 @@ function buildDrillingUI(){
  }
  const suggest=el('div','drillingNoteSuggest','','drilling-chips drilling-chips-scroll');
  suggest.setAttribute('role','group');suggest.setAttribute('aria-label','建議片語');suggest.hidden=true;
- layerForm.append(suggestModes,suggest);
+ // 要素常駐清單（老闆 12-07）：備註下方一排 ✓／✗，點 ✗ 建議列換成那個要素的寫法。
+ const facts=el('div','drillingNoteFacts','','fact-checklist');facts.setAttribute('role','group');facts.setAttribute('aria-label','這層備註的要素（點 ✗ 補上）');
+ layerForm.append(facts,suggestModes,suggest);
  const morePhrases=el('details','drillingMorePhrases');morePhrases.append(text('summary','更多片語'));
  const picker=el('div','drillingPhrasePicker','','drilling-chip-group');
  const tabs=el('div','drillingPhraseTabs','','drilling-chips drilling-chips-scroll drilling-phrase-tabs'),chips=el('div','drillingNoteChips','','drilling-chips drilling-chips-scroll');
@@ -1370,7 +1373,7 @@ function renderLayerForm(){
  const category=categories.find(c=>c.name===drillingPhraseCategory)||(own.phrases.length?own:SEED_CATEGORIES[0]);
  $('drillingPhraseTabs').replaceChildren(...categories.map(c=>chipButton(c.name,c===category,()=>{drillingPhraseCategory=c.name;renderLayerForm();$('drillingNoteChips').scrollLeft=0;})));
  $('drillingNoteChips').replaceChildren(...category.phrases.length?category.phrases.map(phrase=>chipButton(phrase,false,()=>addNotePhrase(phrase))):[text('span','加入幾層後，這裡會列出本案寫過的句子')]);
- if(document.activeElement===noteBox)renderNoteSuggest();else hideNoteSuggest();
+ if(document.activeElement===noteBox)renderNoteSuggest();else{hideNoteSuggest();renderNoteFacts();}
  $('drillingAddLayer').textContent=editing?'儲存此層':'加入此層';$('drillingCancelLayer').hidden=!editing;
  $('drillingLayers').querySelectorAll('.drilling-layer').forEach((item,i)=>{item.dataset.editing=String(f.index===i);});
 }
@@ -1419,9 +1422,29 @@ function makeSuggestChip(phrase,onclick){
  b.addEventListener('mousedown',e=>e.preventDefault());
  return b;
 }
+let drillingFactPick=null;
+function renderNoteFacts(){
+ const box=$('drillingNoteFacts');if(!box)return null;
+ const list=drillFactChecklist({note:drillingForm.note,holes:drillingHoles});
+ if(drillingFactPick&&list.items.find(i=>i.key===drillingFactPick)?.have!==false)drillingFactPick=null;
+ box.replaceChildren(...list.items.map(({key,have})=>{
+  if(have){const t=text('span',key+' ✓');t.className='fact';return t;}
+  const b=text('button',key+' ✗');b.type='button';b.className='fact';b.setAttribute('aria-pressed',String(drillingFactPick===key));
+  b.addEventListener('pointerdown',e=>e.preventDefault());b.addEventListener('mousedown',e=>e.preventDefault());
+  b.onclick=()=>{drillingFactPick=drillingFactPick===key?null:key;const note=$('drillingLayerNote');if(document.activeElement!==note)note.focus({preventScroll:true});renderNoteSuggest();};
+  return b;}));
+ return list;
+}
 function renderNoteSuggest(){
  const bar=$('drillingNoteSuggest'),modes=$('drillingSuggestModes');if(!bar)return;
  const note=drillingForm.note,caret=drillingNoteCaret,holes=drillingHoles;
+ const list=renderNoteFacts();
+ if(list&&drillingFactPick){
+  if(modes)modes.hidden=true;
+  bar.replaceChildren(...list.options(drillingFactPick).map(phrase=>{const b=makeSuggestChip(phrase,()=>{drillingFactPick=null;acceptNoteSuggestion(phrase);});b.classList.add('work-hint');return b;}));
+  bar.scrollLeft=0;bar.hidden=!bar.children.length;
+  return;
+ }
  if(isTypingFragment({note,caret,holes})){
   if(modes)modes.hidden=true;
   const items=suggestNotes({note,caret,holes});
