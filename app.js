@@ -48,6 +48,7 @@ import {renderPhotoCanvas} from './photo-render.js';
 import {openCropDialog} from './crop-ui.js';
 import {deliverFile,showDelivery,DOCX_TYPE} from './share-file.js';
 import {checkForUpdate,dueForCheck,updatePageUrl,versionLabel} from './app-update.js';
+import {getAccountState,refreshAccount,setActiveOrg,renderSignInButton,signOut,subscribeAccount,accountButtonLabel,roleLabel,formatEntitlement} from './account.js';
 import {isHeif,heifToJpeg,jpegName,canDecode,describeFormat} from './heic.js';
 import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
 import {AREA_DATA} from './area-data.js';
@@ -3065,4 +3066,109 @@ $('headerUpdate').onclick=async()=>{
  finally{button.disabled=false;}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&dueForCheck(lastUpdateCheck,Date.now()))refreshUpdate().catch(()=>{});});
+// Header account button & panel: reads local cache only at startup; never auto-prompts or calls API until user acts.
+const mountedGoogleSlots=new WeakSet(),loadingGoogleSlots=new WeakSet();
+async function mountAccountGoogleButton(slot,statusEl,retryBtn,{force=false}={}){
+ if(!slot||loadingGoogleSlots.has(slot))return;
+ if(!force&&mountedGoogleSlots.has(slot)&&slot.childNodes.length)return;
+ loadingGoogleSlots.add(slot);
+ if(retryBtn)retryBtn.hidden=true;
+ if(statusEl&&!statusEl.textContent)statusEl.textContent='正在載入 Google 登入按鈕…';
+ try{
+  const mounted=await renderSignInButton(slot);
+  if(mounted)mountedGoogleSlots.add(slot);
+  if(statusEl&&statusEl.textContent==='正在載入 Google 登入按鈕…')statusEl.textContent='';
+ }catch(e){
+  mountedGoogleSlots.delete(slot);
+  if(statusEl)statusEl.textContent=e?.message||'無法載入 Google 登入元件，請檢查網路連線。';
+  if(retryBtn)retryBtn.hidden=false;
+ }finally{
+  loadingGoogleSlots.delete(slot);
+ }
+}
+function renderAccountUI(state){
+ const btn=$('headerAccount'),label=$('headerAccountLabel'),dot=$('headerAccountDot'),panel=$('accountPanel');
+ if(!btn||!label||!dot||!panel)return;
+ const textLabel=accountButtonLabel(state);
+ label.textContent=textLabel;
+ btn.classList.toggle('is-signed-in',state.signedIn);
+ dot.hidden=!state.needsReauth;
+ btn.setAttribute('aria-label',state.signedIn
+  ?`帳號：${state.activeOrg?.name||state.account.email}${state.needsReauth?'（需要重新登入）':''}`
+  :'帳號登入');
+ $('accountSignedOut').hidden=state.signedIn;
+ $('accountSignedIn').hidden=!state.signedIn;
+ if(!state.signedIn){
+  $('accountSignInStatus').textContent=state.error||'';
+  if(!panel.hidden)mountAccountGoogleButton($('accountGoogleButton'),$('accountSignInStatus'),$('accountRetryGsi'));
+  return;
+ }
+ $('accountEmail').textContent=state.account.email;
+ const orgs=state.account.orgs||[];
+ const switchWrap=$('accountOrgSwitchWrap'),select=$('accountOrgSelect');
+ if(orgs.length>1){
+  switchWrap.hidden=false;
+  const currentIds=[...select.options].map(o=>o.value).join('\n');
+  const nextIds=orgs.map(o=>o.id).join('\n');
+  if(currentIds!==nextIds){
+   select.textContent='';
+   for(const org of orgs){
+    const opt=document.createElement('option');
+    opt.value=org.id;opt.textContent=org.name;
+    select.append(opt);
+   }
+  }
+  if(state.activeOrgId)select.value=state.activeOrgId;
+ }else{
+  switchWrap.hidden=true;
+ }
+ if(!orgs.length||!state.activeOrg){
+  $('accountOrgDetails').hidden=true;
+  $('accountNoOrg').hidden=false;
+ }else{
+  $('accountOrgDetails').hidden=false;
+  $('accountNoOrg').hidden=true;
+  $('accountOrgName').textContent=state.activeOrg.name;
+  $('accountOrgRole').textContent=roleLabel(state.activeOrg.role);
+  $('accountOrgEntitlement').textContent=formatEntitlement(state.activeOrg.entitlement).text;
+ }
+ const checkedEl=$('accountCheckedAt');
+ checkedEl.classList.toggle('is-offline',state.offline);
+ checkedEl.textContent=state.offline
+  ?(state.offlineMessage||(state.checkedAtText?`離線，上次確認：${state.checkedAtText}`:'離線，尚無本機確認紀錄。'))
+  :(state.checkedAtText?`上次確認：${state.checkedAtText}`:'');
+ $('accountReauthBox').hidden=!state.needsReauth;
+ if(state.needsReauth){
+  $('accountReauthText').textContent=state.error||'登入已過期，需要重新登入。';
+  if(!panel.hidden)mountAccountGoogleButton($('accountReauthGoogleButton'),$('accountReauthText'),null);
+ }
+}
+function toggleAccountPanel(open){
+ const panel=$('accountPanel'),btn=$('headerAccount');
+ if(!panel||!btn)return;
+ const next=open===undefined?panel.hidden:open;
+ panel.hidden=!next;
+ btn.setAttribute('aria-expanded',String(next));
+ if(next)renderAccountUI(getAccountState());
+}
+$('headerAccount')?.addEventListener('click',()=>toggleAccountPanel());
+$('closeAccountPanel')?.addEventListener('click',()=>toggleAccountPanel(false));
+$('accountRetryGsi')?.addEventListener('click',()=>mountAccountGoogleButton($('accountGoogleButton'),$('accountSignInStatus'),$('accountRetryGsi'),{force:true}));
+$('accountOrgSelect')?.addEventListener('change',e=>setActiveOrg(e.target.value));
+$('accountRefresh')?.addEventListener('click',async()=>{
+ const button=$('accountRefresh');
+ button.disabled=true;
+ $('accountCheckedAt').textContent='正在重新確認組織與權限…';
+ try{await refreshAccount();}
+ finally{button.disabled=false;}
+});
+$('accountSignOut')?.addEventListener('click',()=>{
+ mountedGoogleSlots.delete($('accountGoogleButton'));
+ mountedGoogleSlots.delete($('accountReauthGoogleButton'));
+ $('accountGoogleButton').textContent='';
+ $('accountReauthGoogleButton').textContent='';
+ signOut();
+});
+subscribeAccount(renderAccountUI);
+renderAccountUI(getAccountState());
 if('serviceWorker' in navigator&&isSecureContext)run(async()=>{const registration=await navigator.serviceWorker.register('./sw.js',{scope:'./'});await navigator.serviceWorker.ready;const update=()=>{$('offline').textContent=navigator.serviceWorker.controller?'離線殼已受控制；照片只存 IndexedDB，仍需備份。':'離線殼已安裝，重新載入後確認控制。';refreshUpdate({fetchNew:false}).catch(()=>{});};updateRegistration=registration;registration.addEventListener('updatefound',()=>refreshUpdate({fetchNew:false}).catch(()=>{}));update();navigator.serviceWorker.addEventListener('controllerchange',update);refreshUpdate().catch(()=>{});});

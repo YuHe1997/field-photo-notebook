@@ -233,6 +233,58 @@ details { min-width: 0; }
 }
 #headerUpdate.has-update { background: var(--clay); color: #fff; border-color: var(--clay); }
 
+.header-account-row { display: flex; justify-content: flex-end; margin-top: 8px; }
+#headerAccount {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 13.5px;
+  font-weight: 650;
+  background: var(--surface);
+  color: var(--ink-2);
+  border-color: var(--line);
+  border-radius: 999px;
+}
+#headerAccount.is-signed-in { color: var(--brand); border-color: #9db79f; background: var(--brand-soft); }
+#headerAccountLabel { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--clay); flex-shrink: 0; }
+
+.account-panel {
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+.account-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.account-panel-head strong { font-size: 16px; color: var(--ink); }
+#closeAccountPanel { min-height: 36px; padding: 4px 12px; font-size: 13.5px; border-radius: 999px; }
+.account-google-slot { min-height: 44px; display: flex; align-items: center; }
+.account-status { margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--warn-ink); overflow-wrap: anywhere; }
+.account-status:empty { display: none; }
+#accountRetryGsi { margin-top: 8px; min-height: 42px; font-size: 14px; }
+.account-email { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0 0 10px; font-size: 14.5px; overflow-wrap: anywhere; }
+.account-meta-label { font-size: 13px; color: var(--ink-muted); }
+.account-org-switch { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+.account-org-switch select { width: 100%; min-width: 0; min-height: 42px; padding: 6px 10px; font-size: 15px; }
+.account-dl { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-2); display: grid; gap: 6px; }
+.account-dl > div { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.account-dl dt { font-size: 13.5px; color: var(--ink-muted); font-weight: 600; }
+.account-dl dd { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.account-empty-org { margin: 0 0 10px; padding: 10px 12px; border-radius: var(--radius-s); background: var(--warn-bg); color: var(--warn-ink); font-size: 14px; font-weight: 600; }
+.account-checked { margin: 0 0 10px; font-size: 13.5px; color: var(--ink-muted); overflow-wrap: anywhere; }
+.account-checked.is-offline { padding: 8px 10px; border-radius: var(--radius-s); background: var(--warn-bg); color: var(--warn-ink); font-weight: 650; }
+.account-reauth { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--clay); border-radius: var(--radius-s); background: var(--clay-soft); }
+.account-reauth .account-status { margin: 0 0 8px; }
+.account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.account-actions > button { width: 100%; min-height: 44px; font-size: 14.5px; margin: 0; }
+#accountRefresh { background: var(--brand-soft); border-color: #9db79f; color: var(--brand); }
+.account-privacy { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.5; color: var(--ink-muted); }
+
 /* 類型與專案並排（類型只有兩個字），其餘整列；完整名稱在深綠卡片上維持可讀對比。 */
 .today-card > label { display: block; margin: 0; color: #eef6ee; }
 .today-card > :not(label) { grid-column: 1 / -1; }

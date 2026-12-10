@@ -5,7 +5,7 @@ const SCOPE='https://www.googleapis.com/auth/drive';
 const DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const GOOGLE_DOC='application/vnd.google-apps.document';
 const FOLDER='application/vnd.google-apps.folder';
-let client,token=null,expiresAt=0,loading,authorizing;
+let client,token=null,expiresAt=0,loading=null,gsiState='idle',authorizing;
 
 export class DriveError extends Error{constructor(kind,message){super(message);this.name='DriveError';this.kind=kind;}}
 export function parseDriveId(value){
@@ -16,26 +16,83 @@ export function parseDriveId(value){
   const id=url.searchParams.get('id');if(id&&/^[\w-]{10,}$/.test(id))return id;
  }catch{}throw new DriveError('input','請輸入有效的 Google Drive 資料夾 ID 或網址。');
 }
+const GSI_SRC='https://accounts.google.com/gsi/client';
+const GSI_TIMEOUT_MS=10000;
+function hasGoogleAccounts(){return !!(globalThis.google?.accounts?.oauth2||globalThis.google?.accounts?.id);}
+function staleGsiScripts(){
+ if(typeof document==='undefined')return [];
+ if(typeof document.querySelectorAll==='function')return [...document.querySelectorAll(`script[src="${GSI_SRC}"]`)];
+ const one=document.querySelector?.(`script[src="${GSI_SRC}"]`);
+ return one?[one]:[];
+}
+export function loadGoogleGsi({timeoutMs=GSI_TIMEOUT_MS}={}){
+ if(hasGoogleAccounts()){gsiState='loaded';return Promise.resolve(globalThis.google.accounts);}
+ if(gsiState==='loading'&&loading)return loading;
+ for(const old of staleGsiScripts())old?.remove?.();
+ gsiState='loading';
+ loading=new Promise((resolve,reject)=>{
+  let settled=false;
+  const script=document.createElement('script');
+  script.src=GSI_SRC;script.async=true;script.defer=true;
+  const useEvents=typeof script.addEventListener==='function'&&typeof script.removeEventListener==='function';
+  let timer;
+  const detach=()=>{
+   clearTimeout(timer);
+   if(useEvents){
+    script.removeEventListener('load',onLoad);
+    script.removeEventListener('error',onError);
+   }
+   if('onload' in script)script.onload=null;
+   if('onerror' in script)script.onerror=null;
+  };
+  const fail=error=>{
+   if(settled)return;
+   settled=true;
+   detach();
+   script.remove?.();
+   loading=null;
+   gsiState='failed';
+   reject(error);
+  };
+  const onLoad=()=>{
+   if(settled)return;
+   if(hasGoogleAccounts()){
+    settled=true;
+    detach();
+    loading=null;
+    gsiState='loaded';
+    resolve(globalThis.google.accounts);
+   }else{
+    fail(new DriveError('auth','Google 登入元件未能載入。'));
+   }
+  };
+  const onError=()=>{
+   fail(new DriveError('network','無法載入 Google 登入元件，請檢查網路或瀏覽器封鎖設定。'));
+  };
+  timer=setTimeout(()=>{
+   fail(new DriveError('network','載入 Google 登入元件逾時（10 秒），請檢查網路。本機 Word 匯出不受影響。'));
+  },timeoutMs);
+  if(useEvents){
+   script.addEventListener('load',onLoad);
+   script.addEventListener('error',onError);
+  }else{
+   script.onload=onLoad;
+   script.onerror=onError;
+  }
+  try{
+   document.head.append(script);
+  }catch{
+   fail(new DriveError('network','無法載入 Google 登入元件，請檢查網路或瀏覽器封鎖設定。'));
+  }
+ });
+ return loading;
+}
 function gis(){
  if(globalThis.google?.accounts?.oauth2)return Promise.resolve(globalThis.google.accounts.oauth2);
- if(!loading)loading=new Promise((resolve,reject)=>{
-  const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;script.defer=true;
-  const timer=setTimeout(()=>{
-   script.remove();loading=null;
-   reject(new DriveError('network','載入 Google 登入元件逾時（10 秒），請檢查網路。本機 Word 匯出不受影響。'));
-  },10000);
-  script.onload=()=>{
-   clearTimeout(timer);
-   globalThis.google?.accounts?.oauth2?resolve(globalThis.google.accounts.oauth2):reject(new DriveError('auth','Google 登入元件未能載入。'));
-  };
-  script.onerror=()=>{
-   clearTimeout(timer);
-   script.remove();loading=null;
-   reject(new DriveError('network','無法載入 Google 登入元件，請檢查網路或瀏覽器封鎖設定。'));
-  };
-  document.head.append(script);
- }).catch(e=>{loading=null;throw e;});
- return loading;
+ return loadGoogleGsi().then(accounts=>{
+  if(accounts?.oauth2)return accounts.oauth2;
+  throw new DriveError('auth','Google 登入元件未能載入。');
+ });
 }
 export async function authorize(forceSelect=false){
  if(!forceSelect&&token&&Date.now()<expiresAt-60000)return token;
