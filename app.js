@@ -3086,9 +3086,16 @@ async function mountAccountGoogleButton(slot,statusEl,retryBtn,{force=false}={})
   loadingGoogleSlots.delete(slot);
  }
 }
+let lastAccountStatus=null;
 function renderAccountUI(state){
  const btn=$('headerAccount'),label=$('headerAccountLabel'),dot=$('headerAccountDot'),panel=$('accountPanel');
  if(!btn||!label||!dot||!panel)return;
+ const justSignedIn=state.status==='authenticated'&&lastAccountStatus!==null&&lastAccountStatus!=='authenticated';
+ lastAccountStatus=state.status;
+ if(justSignedIn&&!panel.hidden){
+  panel.hidden=true;
+  btn.setAttribute('aria-expanded','false');
+ }
  const textLabel=accountButtonLabel(state);
  label.textContent=textLabel;
  btn.classList.toggle('is-signed-in',state.signedIn);
