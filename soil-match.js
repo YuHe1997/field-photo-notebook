@@ -110,9 +110,10 @@ export function sampleSoil(image,point,radius){
  for(let y=Math.max(0,Math.floor(point.y-r));y<=Math.min(image.height-1,Math.ceil(point.y+r));y+=step)
   for(let x=Math.max(0,Math.floor(point.x-r));x<=Math.min(image.width-1,Math.ceil(point.x+r));x+=step)
    if(Math.hypot(x+0.5-point.x,y+0.5-point.y)<=r)samples.push(pixel(image,x,y));
- // Drop the darkest quarter: shadows in holes and cracks.
+ // Keep only the middle 35–65% by brightness: drops shadows in cracks and glints on dry grains.
+ // On the 2026-12-16 photos: eye answer in the top 3 for 8/15 (was 7/15), first for 6/15 (was 7/15); a lit-and-shaded spot no longer reads light.
  samples.sort((a,b)=>luminance(a)-luminance(b));
- return channelMedian(samples.slice(Math.floor(samples.length*0.25)));
+ return channelMedian(samples.slice(Math.floor(samples.length*0.35),Math.ceil(samples.length*0.65)));
 }
 
 export function linearToLab([r,g,b]){
