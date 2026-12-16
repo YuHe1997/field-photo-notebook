@@ -96,23 +96,37 @@ export function sampleChips(image,anchors,pageId){
  });
 }
 
-// About 0.35 of the column pitch, from the two anchors on the value-8 row.
-export const soilRadius=anchors=>0.35*distance(anchors[0],anchors[1])/5;
-
-export const SOIL_EDGE_MESSAGE='點離照片邊緣太近，請點中間一點';
-const soilSpot=radius=>Math.max(2,radius);
-// The whole circle has to be in the photo: a clipped one would quietly sample a different spot.
-export const soilSpotInside=(point,radius,width,height)=>{const r=soilSpot(radius);return radius>0&&point.x>=r&&point.y>=r&&point.x<=width-r&&point.y<=height-r;};
-
-export function sampleSoil(image,point,radius){
- if(!soilSpotInside(point,radius,image.width,image.height))throw new SoilMatchError('outside',SOIL_EDGE_MESSAGE);
- const r=soilSpot(radius),step=Math.max(1,Math.floor(r/40)),samples=[];
- for(let y=Math.max(0,Math.floor(point.y-r));y<=Math.min(image.height-1,Math.ceil(point.y+r));y+=step)
-  for(let x=Math.max(0,Math.floor(point.x-r));x<=Math.min(image.width-1,Math.ceil(point.x+r));x+=step)
-   if(Math.hypot(x+0.5-point.x,y+0.5-point.y)<=r)samples.push(pixel(image,x,y));
+// The box may be drawn loosely, but not smaller than half a column: that is a stray tap, not a lump of soil.
+export const soilBoxMin=anchors=>0.5*distance(anchors[0],anchors[1])/5;
+export const SOIL_BOX_MESSAGE='框太小，請按住拖曳，把整塊土框進去';
+export const soilBoxOk=(box,min)=>box.x1-box.x0>=min&&box.y1-box.y0>=min;
+// Share of the spread explained by the best split in two: 0.75 for an even spread, higher only for two separate groups.
+// The boxes on the 2026-12-16 photos (soil on the black card) gave 0.82–0.90.
+const TWO_GROUPS=0.78;
+// Less b* than this between the groups is noise or one soil, not a card; the photos had 12 or more.
+const MIN_GAP=5;
+function split(sorted){
+ const n=sorted.length,mean=sorted.reduce((a,b)=>a+b,0)/n,total=sorted.reduce((a,b)=>a+(b-mean)**2,0);
+ if(!(total>0))return 0;
+ let sum=0,best=0;
+ for(let i=0;i<n-1;i++){sum+=sorted[i]-mean;best=Math.max(best,sum*sum*n/((i+1)*(n-i-1)));}
+ return best/total;
+}
+// Points on an even grid over the box, each marked soil or background. The black card is neutral and soil is yellower,
+// so b* tells them apart; a box with soil only is kept whole.
+export function soilCells(image,box){
+ const {x0,y0,x1,y1}=box;
+ if(!(x0>=0&&y0>=0&&x1<=image.width&&y1<=image.height&&x1>x0&&y1>y0))throw new SoilMatchError('outside','框超出照片，請重新框一次');
+ const step=Math.max(1,Math.sqrt((x1-x0)*(y1-y0)/10000)),cells=[];
+ for(let y=y0+step/2;y<y1;y+=step)for(let x=x0+step/2;x<x1;x+=step){const rgb=pixel(image,x,y);cells.push({x,y,rgb,b:linearToLab(rgb)[2]});}
+ const sorted=cells.map(c=>c.b).sort((a,b)=>a-b),at=q=>sorted[Math.floor((sorted.length-1)*q)],low=at(0.05),high=at(0.95);
+ const cut=high-low>=MIN_GAP&&split(sorted)>=TWO_GROUPS?low+0.45*(high-low):-Infinity;
+ return {step,separated:cut>-Infinity,cells:cells.map(({x,y,rgb,b})=>({x,y,rgb,soil:b>cut}))};
+}
+export function sampleSoil(image,box,min=0){
+ if(!soilBoxOk(box,min))throw new SoilMatchError('small',SOIL_BOX_MESSAGE);
  // Keep only the middle 35–65% by brightness: drops shadows in cracks and glints on dry grains.
- // On the 2026-12-16 photos: eye answer in the top 3 for 8/15 (was 7/15), first for 6/15 (was 7/15); a lit-and-shaded spot no longer reads light.
- samples.sort((a,b)=>luminance(a)-luminance(b));
+ const samples=soilCells(image,box).cells.filter(c=>c.soil).map(c=>c.rgb).sort((a,b)=>luminance(a)-luminance(b));
  return channelMedian(samples.slice(Math.floor(samples.length*0.35),Math.ceil(samples.length*0.65)));
 }
 

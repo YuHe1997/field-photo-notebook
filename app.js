@@ -15,7 +15,7 @@ import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,S
 import {factChecklist,acceptHint,insertCoordinates} from './nanke-work-facts.js';
 import {drillFactChecklist} from './drilling-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
-import {SUPPORTED_PAGES,ANCHORS,chipQuads,sampleChips,soilRadius,sampleSoil,soilSpotInside,SOIL_EDGE_MESSAGE,matchSoil,insideImage,linearToLab,linearToHex,logEntry,appendLog,parseLog,logStats} from './soil-match.js';
+import {SUPPORTED_PAGES,ANCHORS,chipQuads,sampleChips,soilBoxMin,soilBoxOk,SOIL_BOX_MESSAGE,soilCells,sampleSoil,matchSoil,insideImage,linearToLab,linearToHex,logEntry,appendLog,parseLog,logStats} from './soil-match.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
 const isNanke=()=>currentProject===DEFAULT_PROJECT;
@@ -1563,7 +1563,7 @@ async function readSoilFile(file){
 function useSoilPhoto(canvas,source){
  const {width,height}=canvas,unit=Math.min(width/7,height/8);
  releaseSoilPhoto();
- soil.photo=canvas;soil.source=source;soil.point=null;
+ soil.photo=canvas;soil.source=source;soil.box=null;
  soil.anchors=ANCHORS.map(a=>({x:width/2+(a.x-2.5)*unit,y:height/2+(a.y-3)*unit}));
  showSoilAlign();
 }
@@ -1596,7 +1596,7 @@ function turnSoilAnchors(){
 }
 function showSoilAlign(){
  const {width,height}=soil.photo,{wrap,stage,svg}=soilStage(),message=soilNode('p','soil-note','','soilAlignNote');message.setAttribute('role','status');
- const next=soilButton('下一步',showSoilTap,'soilNext','soil-primary'),loupe=soilNode('canvas','soil-loupe','','soilLoupe');
+ const next=soilButton('下一步',showSoilBox,'soilNext','soil-primary'),loupe=soilNode('canvas','soil-loupe','','soilLoupe');
  loupe.width=loupe.height=240;loupe.hidden=true;
  let quads=null;
  const handles=ANCHORS.map((anchor,i)=>{
@@ -1637,20 +1637,33 @@ function showSoilAlign(){
  stage.append(...handles,loupe);draw();
  showSoilStep('align','2／5　對齊色卡',message,wrap,soilActions(soilButton('返回',showSoilPhoto,'soilBack'),soilButton('轉 90°',()=>{turnSoilAnchors();draw();},'soilTurn'),next));
 }
-function showSoilTap(){
- const {wrap,stage,svg}=soilStage();
+function showSoilBox(){
+ const {width,height}=soil.photo,{wrap,stage,svg}=soilStage(),min=soilBoxMin(soil.anchors);stage.classList.add('soil-drag');
  const next=soilButton(soil.revealed?'看結果':'下一步',()=>soil.revealed?showSoilResult():showSoilEye(),'soilNext','soil-primary');
- const note=soilNode('p','','','soilTapNote');note.setAttribute('role','status');
+ const note=soilNode('p','','','soilBoxNote');note.setAttribute('role','status');
+ // Background left out of the sample is painted blue, so a wrong split shows before the result does.
+ const mask=soilNode('canvas','soil-mask');mask.width=width;mask.height=height;svg.before(mask);
+ let start=null,previous=null;
  const mark=()=>{
-  const radius=soilRadius(soil.anchors),inside=!soil.point||soilSpotInside(soil.point,radius,soil.photo.width,soil.photo.height);
-  svg.replaceChildren();if(soil.point)soilShape(svg,'circle',{cx:soil.point.x,cy:soil.point.y,r:radius},!inside);
-  note.className=inside?'soil-note':'soil-warning';
-  note.textContent=inside?'點土最平、沒有陰影、不反光的地方。可以重點。':SOIL_EDGE_MESSAGE;
-  next.disabled=!soil.point||!inside;
+  let separated=false;
+  const box=soil.box,ok=!box||soilBoxOk(box,min),ctx=mask.getContext('2d');
+  svg.replaceChildren();ctx.clearRect(0,0,width,height);
+  if(box)soilShape(svg,'rect',{x:box.x0,y:box.y0,width:box.x1-box.x0,height:box.y1-box.y0},!ok);
+  if(box&&ok&&!start){
+   const found=soilCells(soil.photo.getContext('2d').getImageData(0,0,width,height),box);
+   separated=found.separated;
+   ctx.fillStyle='rgba(0,110,255,.6)';for(const c of found.cells)if(!c.soil)ctx.fillRect(c.x-found.step/2,c.y-found.step/2,found.step,found.step);
+  }
+  note.className=ok||start?'soil-note':'soil-warning';
+  note.textContent=!ok&&!start?SOIL_BOX_MESSAGE:box&&!start?separated?'藍色是不算進去的背景。土沒有被塗藍就可以下一步，不對就重框。':'沒有分出背景，整個框都會算成土。框裡如果有黑卡，請縮小重框，只框土。':'按住拖曳，把整塊土框進去。土放在黑卡上，框到一點黑卡沒關係；不要框到手或色卡。';
+  next.disabled=!box||!ok||!!start;
  };
- stage.onclick=e=>{soil.point=soilPoint(e);mark();};
+ stage.onpointerdown=e=>{if(start||!e.isPrimary)return;e.preventDefault();stage.setPointerCapture?.(e.pointerId);previous=soil.box;start=soilPoint(e);};
+ stage.onpointermove=e=>{if(!start||!e.isPrimary)return;const p=soilPoint(e);soil.box={x0:Math.min(start.x,p.x),y0:Math.min(start.y,p.y),x1:Math.max(start.x,p.x),y1:Math.max(start.y,p.y)};mark();};
+ stage.onpointerup=e=>{if(!start||!e.isPrimary)return;if(soil.box===previous)soil.box={x0:start.x,y0:start.y,x1:start.x,y1:start.y};start=null;mark();};
+ stage.onpointercancel=e=>{if(!start||!e.isPrimary)return;start=null;soil.box=previous;mark();};
  mark();
- showSoilStep('tap','3／5　點土',note,wrap,soilActions(soilButton('返回',showSoilAlign,'soilBack'),next));
+ showSoilStep('box','3／5　框住土',note,wrap,soilActions(soilButton('返回',showSoilAlign,'soilBack'),next));
 }
 // Nothing is computed before this step ends, so the answer by eye cannot be swayed.
 function showSoilEye(){
@@ -1658,7 +1671,7 @@ function showSoilEye(){
  // 「略過」 and the chips can sit where 「下一步」 was.
  const answer=notation=>{if(!soilSettled())return;soil.eye=notation;showSoilResult();};
  fillMunsellGrid(grid,page,null,color=>answer(color.notation));
- showSoilStep('eye','4／5　先選你用眼睛比的答案',soilNode('p','soil-note',`${page.id} 頁`),grid,soilActions(soilButton('返回',showSoilTap,'soilBack'),soilButton('略過',()=>answer(null),'soilSkip')));
+ showSoilStep('eye','4／5　先選你用眼睛比的答案',soilNode('p','soil-note',`${page.id} 頁`),grid,soilActions(soilButton('返回',showSoilBox,'soilBack'),soilButton('略過',()=>answer(null),'soilSkip')));
 }
 function soilCard(tag,swatch,title,detail){
  const card=soilNode(tag,'soil-card'),colour=soilNode('span','soil-swatch');colour.style.background=swatch;
@@ -1666,11 +1679,11 @@ function soilCard(tag,swatch,title,detail){
  return card;
 }
 function showSoilResult(){
- const back=soilButton('返回',()=>{if(soilSettled())showSoilTap();},'soilBack');
+ const back=soilButton('返回',()=>{if(soilSettled())showSoilBox();},'soilBack');
  let chips,sample,result;
  try{
   const image=soil.photo.getContext('2d').getImageData(0,0,soil.photo.width,soil.photo.height);
-  chips=sampleChips(image,soil.anchors,soil.page);sample=sampleSoil(image,soil.point,soilRadius(soil.anchors));result=matchSoil(chips,sample);
+  chips=sampleChips(image,soil.anchors,soil.page);sample=sampleSoil(image,soil.box,soilBoxMin(soil.anchors));result=matchSoil(chips,sample);
  }catch(error){showSoilStep('result','沒有算出結果',soilNode('p','soil-warning',error.message),soilActions(back));return;}
  soil.revealed=true;
  soil.pending={page:soil.page,lab:linearToLab(sample),estimate:result.estimate,top:result.top,source:soil.source,quality:result.quality};
