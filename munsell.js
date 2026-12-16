@@ -1,5 +1,7 @@
 // Munsell Soil Color Charts: chips per hue page with their standard English names.
 // Names: USDA-NRCS NASIS traditional soil color names (ncss-tech/aqp traditional-names-from-NASIS.csv).
+// 2.5Y and 5Y follow the chip layout of the Japanese 標準土色帖 the crew carries (checked against photos of the book,
+// 2026-12-16); the other pages still follow the US book until their pages are checked. 2.5Y 4/6 is not in NASIS: named after 4/3, 4/4.
 // Swatch colors are an sRGB approximation computed from hue/value/chroma, for orientation only.
 const pages={
  '10R':{8:'1 white|2 pinkish white|3 pink|4 pink',7:'1 light gray|2 pale red|3 pale red|4 pale red|6 light red|8 light red',6:'1 reddish gray|2 pale red|3 pale red|4 pale red|6 light red|8 light red',5:'1 reddish gray|2 weak red|3 weak red|4 weak red|6 red|8 red',4:'1 dark reddish gray|2 weak red|3 weak red|4 weak red|6 red|8 red',3:'1 dark reddish gray|2 dusky red|3 dusky red|4 dusky red|6 dark red','2.5':'1 reddish black|2 very dusky red'},
@@ -7,8 +9,8 @@ const pages={
  '5YR':{8:'1 white|2 pinkish white|3 pink|4 pink',7:'1 light gray|2 pinkish gray|3 pink|4 pink|6 reddish yellow|8 reddish yellow',6:'1 gray|2 pinkish gray|3 light reddish brown|4 light reddish brown|6 reddish yellow|8 reddish yellow',5:'1 gray|2 reddish gray|3 reddish brown|4 reddish brown|6 yellowish red|8 yellowish red',4:'1 dark gray|2 dark reddish gray|3 reddish brown|4 reddish brown|6 yellowish red',3:'1 very dark gray|2 dark reddish brown|3 dark reddish brown|4 dark reddish brown','2.5':'1 black|2 dark reddish brown'},
  '7.5YR':{8:'1 white|2 pinkish white|3 pink|4 pink|6 reddish yellow',7:'1 light gray|2 pinkish gray|3 pink|4 pink|6 reddish yellow|8 reddish yellow',6:'1 gray|2 pinkish gray|3 light brown|4 light brown|6 reddish yellow|8 reddish yellow',5:'1 gray|2 brown|3 brown|4 brown|6 strong brown|8 strong brown',4:'1 dark gray|2 brown|3 brown|4 brown|6 strong brown',3:'1 very dark gray|2 dark brown|3 dark brown|4 dark brown','2.5':'1 black|2 very dark brown|3 very dark brown'},
  '10YR':{8:'1 white|2 very pale brown|3 very pale brown|4 very pale brown|6 yellow|8 yellow',7:'1 light gray|2 light gray|3 very pale brown|4 very pale brown|6 yellow|8 yellow',6:'1 gray|2 light brownish gray|3 pale brown|4 light yellowish brown|6 brownish yellow|8 brownish yellow',5:'1 gray|2 grayish brown|3 brown|4 yellowish brown|6 yellowish brown|8 yellowish brown',4:'1 dark gray|2 dark grayish brown|3 brown|4 dark yellowish brown|6 dark yellowish brown',3:'1 very dark gray|2 very dark grayish brown|3 dark brown|4 dark yellowish brown|6 dark yellowish brown',2:'1 black|2 very dark brown'},
- '2.5Y':{8:'1 white|2 pale yellow|3 pale yellow|4 pale yellow|6 yellow|8 yellow',7:'1 light gray|2 light gray|3 pale yellow|4 pale yellow|6 yellow|8 yellow',6:'1 gray|2 light brownish gray|3 light yellowish brown|4 light yellowish brown|6 olive yellow|8 olive yellow',5:'1 gray|2 grayish brown|3 light olive brown|4 light olive brown|6 light olive brown',4:'1 dark gray|2 dark grayish brown|3 olive brown|4 olive brown',3:'1 very dark gray|2 very dark grayish brown|3 dark olive brown','2.5':'1 black'},
- '5Y':{8:'1 white|2 pale yellow|3 pale yellow|4 pale yellow|6 yellow|8 yellow',7:'1 light gray|2 light gray|3 pale yellow|4 pale yellow|6 yellow|8 yellow',6:'1 gray|2 light olive gray|3 pale olive|4 pale olive|6 olive yellow|8 olive yellow',5:'1 gray|2 olive gray|3 olive|4 olive|6 olive',4:'1 dark gray|2 olive gray|3 olive|4 olive',3:'1 very dark gray|2 dark olive gray','2.5':'1 black|2 black'}
+ '2.5Y':{8:'1 white|2 pale yellow|3 pale yellow|4 pale yellow|6 yellow|8 yellow',7:'1 light gray|2 light gray|3 pale yellow|4 pale yellow|6 yellow|8 yellow',6:'1 gray|2 light brownish gray|3 light yellowish brown|4 light yellowish brown|6 olive yellow|8 olive yellow',5:'1 gray|2 grayish brown|3 light olive brown|4 light olive brown|6 light olive brown',4:'1 dark gray|2 dark grayish brown|3 olive brown|4 olive brown|6 olive brown',3:'1 very dark gray|2 very dark grayish brown|3 dark olive brown',2:'1 black'},
+ '5Y':{8:'1 white|2 pale yellow|3 pale yellow|4 pale yellow|6 yellow|8 yellow',7:'1 light gray|2 light gray|3 pale yellow|4 pale yellow|6 yellow|8 yellow',6:'1 gray|2 light olive gray|3 pale olive|4 pale olive|6 olive yellow|8 olive yellow',5:'1 gray|2 olive gray|3 olive|4 olive|6 olive',4:'1 dark gray|2 olive gray|3 olive|4 olive',3:'1 very dark gray|2 dark olive gray',2:'1 black|2 black'}
 };
 // Gley pages: one column per hue/chroma; names per value.
 const GLEY_VALUES=['8','7','6','5','4','3','2.5'];
@@ -47,6 +49,11 @@ export const MUNSELL_PAGES=Object.freeze([
  }),
  ...Object.entries(gleyPages).map(([id,columns])=>Object.freeze({id,columns:Object.freeze(columns.map(([hue,c])=>hue==='N'?'N':`${hue}/${c}`)),values:Object.freeze(GLEY_VALUES),chips:Object.freeze(columns.flatMap(([hue,c,family])=>GLEY_VALUES.map((value,i)=>chip(hue,value,c,gleyNames[family][i],hue==='N'?'N':`${hue}/${c}`))))}))
 ]);
-const byNotation=new Map(MUNSELL_PAGES.flatMap(p=>p.chips.map(c=>[c.notation,c])));
+// Chips no longer offered, kept so layers recorded with them still show their swatch and open the right page.
+const retired=[['2.5Y','1'],['5Y','1'],['5Y','2']].map(([page,c])=>({page,chip:chip(page,'2.5',Number(c),'black',c)}));
+const byNotation=new Map([...MUNSELL_PAGES.flatMap(p=>p.chips),...retired.map(r=>r.chip)].map(c=>[c.notation,c]));
 export const munsellChip=notation=>byNotation.get(notation);
-export const munsellPageOf=notation=>MUNSELL_PAGES.find(p=>p.chips.some(c=>c.notation===notation));
+export const munsellPageOf=notation=>{
+ const old=retired.find(r=>r.chip.notation===notation)?.page;
+ return MUNSELL_PAGES.find(p=>p.id===old||p.chips.some(c=>c.notation===notation));
+};
