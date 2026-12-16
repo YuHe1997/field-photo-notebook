@@ -15,6 +15,7 @@ import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,S
 import {factChecklist,acceptHint,insertCoordinates} from './nanke-work-facts.js';
 import {drillFactChecklist} from './drilling-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
+import {SUPPORTED_PAGES,ANCHORS,chipQuads,sampleChips,soilRadius,sampleSoil,soilSpotInside,SOIL_EDGE_MESSAGE,matchSoil,insideImage,linearToLab,linearToHex,logEntry,appendLog,parseLog,logStats} from './soil-match.js';
 const PROJECT_KEY='field-photo-notebook-project';
 let currentProject=(()=>{try{return projectOf({projectId:safeGetLocalStorage()?.getItem(PROJECT_KEY)});}catch{return DEFAULT_PROJECT;}})();
 const isNanke=()=>currentProject===DEFAULT_PROJECT;
@@ -1241,6 +1242,7 @@ function buildDrillingUI(){
  const dialog=el('dialog','munsellDialog');dialog.setAttribute('aria-labelledby','munsellHeading');
  const top=el('div','','','dialog-heading');top.append(el('h3','munsellHeading','選擇土色（Munsell）'),button('closeMunsell','關閉',()=>dialog.close()));
  dialog.append(top,el('div','munsellTabs','','munsell-tabs'),el('div','munsellGrid','','munsell-grid'),el('p','','色塊僅供參考：螢幕顏色和實體色票不同，請以實體色票比對後點選。','export-note'));
+ top.firstChild.onclick=tapSoilTrialSwitch;dialog.addEventListener('close',endSoil);
  document.body.append(dialog);
  return box;
 }
@@ -1395,7 +1397,15 @@ function openMunsell(){
 function renderMunsell(){
  const page=MUNSELL_PAGES.find(p=>p.id===munsellPage)||MUNSELL_PAGES[0],selected=drillingForm.color?.notation;
  $('munsellTabs').replaceChildren(...MUNSELL_PAGES.map(p=>{const b=chipButton(p.id,p.id===page.id,()=>{munsellPage=p.id;renderMunsell();});b.className='munsell-tab';return b;}));
- const grid=$('munsellGrid');grid.replaceChildren(text('span',''));grid.style.setProperty('--munsell-columns',page.columns.length);
+ fillMunsellGrid($('munsellGrid'),page,selected,pickMunsell);
+ renderSoilBar(page.id);
+}
+function pickMunsell(color){
+ recordSoilTrial(color.notation);
+ drillingForm.color=color;saveLayerDraft();$('munsellDialog').close();renderLayerForm();
+}
+function fillMunsellGrid(grid,page,selected,pick){
+ grid.replaceChildren(text('span',''));grid.style.setProperty('--munsell-columns',page.columns.length);
  for(const c of page.columns)grid.append(Object.assign(text('span',c),{className:'munsell-axis'}));
  for(const value of page.values){
   grid.append(Object.assign(text('span',value+'/'),{className:'munsell-axis'}));
@@ -1404,10 +1414,277 @@ function renderMunsell(){
    if(!c){grid.append(text('span',''));continue;}
    const b=text('button',c.notation.split(' ')[1]);b.type='button';b.className='munsell-chip';b.style.background=c.rgb;b.style.color=Number(value)<=4?'#fff':'#231f18';
    b.setAttribute('aria-label',`${c.notation} ${c.name}`);b.title=`${c.notation} ${c.name}`;b.setAttribute('aria-pressed',String(c.notation===selected));
-   b.onclick=()=>{drillingForm.color={notation:c.notation,name:c.name};saveLayerDraft();$('munsellDialog').close();renderLayerForm();};
+   b.onclick=()=>pick({notation:c.notation,name:c.name});
    grid.append(b);
   }
  }
+}
+// ── 拍照比色（試用，預設隱藏；連點對話框標題 5 下開關）──
+// Everything in `soil` lives only while the dialog is open: photo, answers, timer. Only the trial log is stored.
+const SOIL_TRIAL_KEY='field-soil-match-trial',SOIL_LOG_KEY='field-soil-match-log-v1';
+let soil=null,soilTaps=[],soilStream=null,soilCameraRequest=0,soilFileRead=0;
+const soilTrialOn=()=>{try{return safeGetLocalStorage()?.getItem(SOIL_TRIAL_KEY)==='1';}catch{return false;}};
+const readSoilLog=()=>{try{return parseLog(safeGetLocalStorage()?.getItem(SOIL_LOG_KEY));}catch{return [];}};
+function soilNode(tag,className,content='',id=''){const e=text(tag,content);if(className)e.className=className;if(id)e.id=id;return e;}
+function soilButton(label,onclick,id='',className=''){const b=soilNode('button',className,label,id);b.type='button';b.onclick=onclick;return b;}
+const soilActions=(...buttons)=>{const row=soilNode('div','soil-actions');row.append(...buttons);return row;};
+function tapSoilTrialSwitch(){
+ const now=Date.now();soilTaps=[...soilTaps.filter(t=>now-t<3000),now];
+ if(soilTaps.length<5)return;soilTaps=[];
+ const on=!soilTrialOn();
+ let line=$('soilToggleStatus');
+ if(!line){line=soilNode('p','soil-toggle-status','','soilToggleStatus');line.setAttribute('role','status');$('munsellHeading').parentElement.after(line);}
+ try{const storage=safeGetLocalStorage();if(on)storage.setItem(SOIL_TRIAL_KEY,'1');else storage.removeItem(SOIL_TRIAL_KEY);}
+ catch{line.textContent='無法儲存拍照比色試用開關';return;}
+ line.textContent=on?'拍照比色試用已開啟':'拍照比色試用已關閉';
+ if(!on&&soil){leaveSoilFlow();soil=null;}else renderMunsell();
+}
+function renderSoilBar(pageId){
+ if(!soilTrialOn()){$('soilBar')?.remove();$('soilLogBox')?.remove();return;}
+ if(!$('soilBar')){
+  const bar=soilNode('div','','','soilBar');
+  bar.append(soilButton('拍照比色（試用）',()=>beginSoil(munsellPage),'soilStart','soil-primary'),soilNode('p','soil-note','目前只支援 2.5Y、5Y','soilUnsupported'));
+  $('munsellDialog').insertBefore(bar,$('munsellGrid'));
+  const box=soilNode('div','','','soilLogBox'),status=soilNode('p','soil-note','','soilLogStatus'),json=soilNode('textarea','','','soilLogText');
+  status.setAttribute('role','status');json.readOnly=true;json.hidden=true;json.setAttribute('aria-label','試用紀錄 JSON');
+  box.append(soilNode('p','soil-stats','','soilStats'),soilActions(soilButton('複製紀錄',copySoilLog,'soilCopyLog'),soilButton('清除紀錄',clearSoilLog,'soilClearLog','danger')),status,json);
+  $('munsellDialog').append(box);
+ }
+ const supported=SUPPORTED_PAGES.includes(pageId),{total,answered,hits}=logStats(readSoilLog());
+ $('soilStart').disabled=!supported;$('soilUnsupported').hidden=supported;
+ $('soilStats').textContent=`試用 ${total} 次；眼睛的答案在前 3 名 ${hits}/${answered}`;
+}
+async function copySoilLog(){
+ const log=readSoilLog(),value=JSON.stringify(log,null,1),box=$('soilLogText');
+ try{await navigator.clipboard.writeText(value);box.hidden=true;$('soilLogStatus').textContent=`已複製 ${log.length} 筆紀錄`;}
+ catch{box.hidden=false;box.value=value;box.select();$('soilLogStatus').textContent='無法自動複製，請長按下方文字全選後複製';}
+}
+function clearSoilLog(){
+ if(!confirm('清除全部拍照比色試用紀錄？清除後無法復原。'))return;
+ try{safeGetLocalStorage().removeItem(SOIL_LOG_KEY);$('soilLogText').hidden=true;$('soilLogText').value='';$('soilLogStatus').textContent='紀錄已清除';}
+ catch{$('soilLogStatus').textContent='紀錄未清除';}
+ renderMunsell();
+}
+function recordSoilTrial(chosen){
+ if(!soil?.pending)return;
+ const {pending,eye,startedAt}=soil;soil.pending=null;
+ try{safeGetLocalStorage().setItem(SOIL_LOG_KEY,JSON.stringify(appendLog(readSoilLog(),logEntry({...pending,time:new Date().toISOString(),eye,chosen,seconds:(Date.now()-startedAt)/1000}))));}
+ catch(error){drillingSay('拍照比色試用紀錄未存入：'+error.message);}
+}
+function beginSoil(pageId){
+ soil??={photo:null,view:0};
+ soil.page=pageId;showSoilPhoto();
+}
+// Every step replaces the panel, so nothing from a later step (above all the computed result) is in the page early.
+function showSoilStep(step,title,...content){
+ stopSoilCamera();soil.step=step;soil.view++;
+ const dialog=$('munsellDialog');dialog.dataset.soilStep=step;
+ let panel=$('soilPanel');if(!panel){panel=soilNode('div','','','soilPanel');dialog.append(panel);}
+ panel.replaceChildren(soilNode('h4','soil-title',title),...content);dialog.scrollTop=0;soil.shownAt=performance.now();
+}
+// A double tap on the step before must not act on this one, so the eye and result steps ignore taps for 0.5 s.
+const soilSettled=()=>performance.now()-soil.shownAt>=500;
+function releaseSoilPhoto(){if(soil?.photo){soil.photo.width=soil.photo.height=0;soil.photo.remove();soil.photo=null;}}
+function leaveSoilFlow(){
+ stopSoilCamera();releaseSoilPhoto();if(soil){soil.step=null;soil.view++;}
+ $('soilPanel')?.remove();delete $('munsellDialog').dataset.soilStep;renderMunsell();
+}
+function endSoil(){
+ stopSoilCamera();releaseSoilPhoto();soil=null;soilTaps=[];
+ for(const id of ['soilPanel','soilToggleStatus'])$(id)?.remove();
+ delete $('munsellDialog').dataset.soilStep;
+}
+function stopSoilCamera(){
+ soilCameraRequest++;soilStream?.getTracks().forEach(t=>t.stop());soilStream=null;
+ const video=$('soilVideo');if(video)video.srcObject=null;
+}
+// Stopped while the photo step stays on screen (background, track ended, refused): offer to open it again.
+function pauseSoilCamera(message){
+ stopSoilCamera();
+ if(soil?.step!=='photo')return;
+ $('soilVideo').hidden=true;$('soilShutter').hidden=true;$('soilRestart').hidden=false;$('soilCameraNote').textContent=message;
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseSoilCamera('相機已停止，可再開啟或選照片。');});
+window.addEventListener('pagehide',()=>pauseSoilCamera('相機已停止，可再開啟或選照片。'));
+async function startSoilCamera(){
+ stopSoilCamera();
+ const request=soilCameraRequest,video=$('soilVideo'),shutter=$('soilShutter');
+ video.hidden=false;shutter.hidden=false;shutter.disabled=true;$('soilRestart').hidden=true;$('soilCameraNote').textContent='正在啟動相機…';
+ try{
+  if(!isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error('unsupported');
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},aspectRatio:{ideal:4/3},width:{ideal:1600},height:{ideal:1200}},audio:false});
+  if(request!==soilCameraRequest){stream.getTracks().forEach(t=>t.stop());return;}
+  soilStream=stream;video.srcObject=stream;
+  stream.getTracks().forEach(t=>t.addEventListener('ended',()=>{if(stream===soilStream)pauseSoilCamera('相機中斷了，可再開啟或選照片。');}));
+  await video.play();
+  if(request!==soilCameraRequest)return;
+  shutter.disabled=false;$('soilCameraNote').textContent='';
+ }catch{
+  if(request!==soilCameraRequest)return;
+  stopSoilCamera();video.hidden=true;shutter.hidden=true;$('soilCameraNote').textContent='無法使用 App 內相機（未授權或不支援），請用「選照片」。';
+ }
+}
+// A copy of the frame or file, long side at most 2000 px.
+function soilCanvas(source,width,height){
+ const scale=Math.min(1,2000/Math.max(width,height)),canvas=soilNode('canvas','soil-photo');
+ canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
+ canvas.getContext('2d',{willReadFrequently:true}).drawImage(source,0,0,canvas.width,canvas.height);
+ return canvas;
+}
+function showSoilPhoto(){
+ releaseSoilPhoto();
+ // A new photo is a new round: the answer by eye, its lock, an unrecorded result and the clock start over.
+ // Only going back from the result on the same photo keeps them.
+ Object.assign(soil,{startedAt:Date.now(),eye:null,revealed:false,pending:null});
+ const video=soilNode('video','soil-video','','soilVideo');video.muted=true;video.autoplay=true;video.playsInline=true;video.setAttribute('playsinline','');
+ const note=soilNode('p','soil-note','','soilCameraNote');note.setAttribute('role','status');
+ const input=soilNode('input','drilling-file-input','','soilFile');input.type='file';input.accept='image/*';
+ input.onchange=()=>{const file=input.files[0];input.value='';if(file)readSoilFile(file);};
+ const shutter=soilButton('拍照',()=>{if(video.videoWidth)useSoilPhoto(soilCanvas(video,video.videoWidth,video.videoHeight),'camera');},'soilShutter','soil-primary');
+ const restart=soilButton('開啟相機',startSoilCamera,'soilRestart','soil-primary');
+ showSoilStep('photo','1／5　拍色卡和土',soilNode('p','soil-note',`把土放在 ${soil.page} 那一頁旁邊，整頁色塊和土都拍進去，避開反光。`),video,note,soilActions(soilButton('返回',leaveSoilFlow,'soilBack'),soilButton('選照片',()=>input.click(),'soilPick'),shutter,restart),input);
+ startSoilCamera();
+}
+async function readSoilFile(file){
+ stopSoilCamera();
+ // Only the file picked last may be used, however long each one takes to decode.
+ const session=soil,view=soil.view,read=++soilFileRead,stale=()=>soil!==session||soil.view!==view||read!==soilFileRead;
+ $('soilVideo').hidden=true;$('soilShutter').hidden=true;$('soilRestart').hidden=false;$('soilCameraNote').textContent='讀取照片中…';
+ let url=null;
+ try{
+  const blob=!await canDecode(file)&&await isHeif(file)?(await heifToJpeg(file)).blob:file;
+  if(stale())return;
+  url=URL.createObjectURL(blob);const image=new Image();image.src=url;await image.decode();
+  if(stale())return;
+  useSoilPhoto(soilCanvas(image,image.naturalWidth,image.naturalHeight),'file');
+ }catch{if(!stale())$('soilCameraNote').textContent='這張照片讀不出來，請換一張。';}
+ finally{if(url)URL.revokeObjectURL(url);}
+}
+function useSoilPhoto(canvas,source){
+ const {width,height}=canvas,unit=Math.min(width/7,height/8);
+ releaseSoilPhoto();
+ soil.photo=canvas;soil.source=source;soil.point=null;
+ soil.anchors=ANCHORS.map(a=>({x:width/2+(a.x-2.5)*unit,y:height/2+(a.y-3)*unit}));
+ showSoilAlign();
+}
+function soilPoint(event){
+ const rect=soil.photo.getBoundingClientRect(),{width,height}=soil.photo;
+ return {x:Math.min(width,Math.max(0,(event.clientX-rect.left)*width/rect.width)),y:Math.min(height,Math.max(0,(event.clientY-rect.top)*height/rect.height))};
+}
+function soilStage(){
+ const wrap=soilNode('div','soil-stage-wrap'),stage=soilNode('div','soil-stage'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox',`0 0 ${soil.photo.width} ${soil.photo.height}`);svg.setAttribute('aria-hidden','true');
+ stage.append(soil.photo,svg);wrap.append(stage);
+ return {wrap,stage,svg};
+}
+// White line on a black one, readable on any photo.
+function soilShape(svg,tag,attributes,bad=false){
+ for(const layer of ['under','over']){
+  const shape=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [name,value] of Object.entries(attributes))shape.setAttribute(name,value);
+  shape.setAttribute('class',`soil-line-${layer}${bad?' soil-line-bad':''}`);svg.append(shape);
+ }
+}
+// Turns the four start points a quarter turn clockwise, then keeps them inside the photo.
+function turnSoilAnchors(){
+ const {width,height}=soil.photo,mean=key=>soil.anchors.reduce((sum,p)=>sum+p[key],0)/4,cx=mean('x'),cy=mean('y');
+ const turned=soil.anchors.map(p=>({x:cx-(p.y-cy),y:cy+(p.x-cx)}));
+ const xs=turned.map(p=>p.x),ys=turned.map(p=>p.y),left=Math.min(...xs),top=Math.min(...ys),w=Math.max(...xs)-left,h=Math.max(...ys)-top;
+ const margin=0.08*Math.min(width,height),scale=Math.min(1,(width-2*margin)/w,(height-2*margin)/h);
+ const x=Math.min(width-margin-w*scale,Math.max(margin,left+w*(1-scale)/2)),y=Math.min(height-margin-h*scale,Math.max(margin,top+h*(1-scale)/2));
+ soil.anchors=turned.map(p=>({x:x+(p.x-left)*scale,y:y+(p.y-top)*scale}));
+}
+function showSoilAlign(){
+ const {width,height}=soil.photo,{wrap,stage,svg}=soilStage(),message=soilNode('p','soil-note','','soilAlignNote');message.setAttribute('role','status');
+ const next=soilButton('下一步',showSoilTap,'soilNext','soil-primary'),loupe=soilNode('canvas','soil-loupe','','soilLoupe');
+ loupe.width=loupe.height=240;loupe.hidden=true;
+ let quads=null;
+ const handles=ANCHORS.map((anchor,i)=>{
+  const handle=soilNode('div','soil-handle');handle.dataset.anchor=anchor.label;handle.append(soilNode('span','',anchor.label));
+  let grab=null;
+  handle.onpointerdown=e=>{e.preventDefault();handle.setPointerCapture?.(e.pointerId);const p=soilPoint(e);grab={x:soil.anchors[i].x-p.x,y:soil.anchors[i].y-p.y};magnify(i);};
+  handle.onpointermove=e=>{if(!grab)return;const p=soilPoint(e);soil.anchors[i]={x:Math.min(width,Math.max(0,p.x+grab.x)),y:Math.min(height,Math.max(0,p.y+grab.y))};draw();magnify(i);};
+  handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=()=>{grab=null;loupe.hidden=true;};
+  return handle;
+ });
+ // Shows the point 3× in the opposite corner, because the finger covers it.
+ function magnify(i){
+  const point=soil.anchors[i],size=40*width/soil.photo.getBoundingClientRect().width,zoom=240/size,ctx=loupe.getContext('2d');
+  ctx.fillStyle='#000';ctx.fillRect(0,0,240,240);ctx.drawImage(soil.photo,point.x-size/2,point.y-size/2,size,size,0,0,240,240);
+  const path=new Path2D();
+  for(const quad of quads??[]){quad.corners.forEach((c,k)=>path[k?'lineTo':'moveTo'](120+(c.x-point.x)*zoom,120+(c.y-point.y)*zoom));path.closePath();}
+  path.moveTo(96,120);path.lineTo(144,120);path.moveTo(120,96);path.lineTo(120,144);
+  ctx.strokeStyle='#000';ctx.lineWidth=5;ctx.stroke(path);ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke(path);
+  loupe.dataset.side=point.x<width/2?'right':'left';loupe.dataset.edge=point.y<height/2?'bottom':'top';loupe.hidden=false;
+ }
+ function draw(){
+  let problem='';svg.replaceChildren();quads=null;
+  try{quads=chipQuads(soil.anchors,soil.page);}catch(error){problem=error.message;}
+  for(const quad of quads??[]){
+   const bad=!insideImage(quad.corners,width,height);if(bad)problem='有取樣方格超出照片，請讓整頁色卡都在照片裡。';
+   soilShape(svg,'polygon',{points:quad.corners.map(c=>`${c.x},${c.y}`).join(' ')},bad);
+  }
+  next.disabled=!!problem;
+  message.textContent=problem||'拖 4 個點到所標色塊的正中央，確認每個小方格都落在色塊裡。方向不對先按「轉 90°」。';
+  const centre={x:soil.anchors.reduce((sum,p)=>sum+p.x,0)/4,y:soil.anchors.reduce((sum,p)=>sum+p.y,0)/4};
+  handles.forEach((handle,i)=>{
+   const {x,y}=soil.anchors[i],away=Math.hypot(x-centre.x,y-centre.y)||1;
+   handle.style.left=`${x/width*100}%`;handle.style.top=`${y/height*100}%`;
+   // The label sits outside the grid, whichever way the page is turned, so it never hides a sampling square.
+   handle.firstChild.style.transform=`translate(-50%,-50%) translate(${(x-centre.x)/away*34}px,${(y-centre.y)/away*34}px)`;
+  });
+ }
+ stage.append(...handles,loupe);draw();
+ showSoilStep('align','2／5　對齊色卡',message,wrap,soilActions(soilButton('返回',showSoilPhoto,'soilBack'),soilButton('轉 90°',()=>{turnSoilAnchors();draw();},'soilTurn'),next));
+}
+function showSoilTap(){
+ const {wrap,stage,svg}=soilStage();
+ const next=soilButton(soil.revealed?'看結果':'下一步',()=>soil.revealed?showSoilResult():showSoilEye(),'soilNext','soil-primary');
+ const note=soilNode('p','','','soilTapNote');note.setAttribute('role','status');
+ const mark=()=>{
+  const radius=soilRadius(soil.anchors),inside=!soil.point||soilSpotInside(soil.point,radius,soil.photo.width,soil.photo.height);
+  svg.replaceChildren();if(soil.point)soilShape(svg,'circle',{cx:soil.point.x,cy:soil.point.y,r:radius},!inside);
+  note.className=inside?'soil-note':'soil-warning';
+  note.textContent=inside?'點土最平、沒有陰影、不反光的地方。可以重點。':SOIL_EDGE_MESSAGE;
+  next.disabled=!soil.point||!inside;
+ };
+ stage.onclick=e=>{soil.point=soilPoint(e);mark();};
+ mark();
+ showSoilStep('tap','3／5　點土',note,wrap,soilActions(soilButton('返回',showSoilAlign,'soilBack'),next));
+}
+// Nothing is computed before this step ends, so the answer by eye cannot be swayed.
+function showSoilEye(){
+ const page=MUNSELL_PAGES.find(p=>p.id===soil.page),grid=soilNode('div','munsell-grid','','soilEyeGrid');
+ // 「略過」 and the chips can sit where 「下一步」 was.
+ const answer=notation=>{if(!soilSettled())return;soil.eye=notation;showSoilResult();};
+ fillMunsellGrid(grid,page,null,color=>answer(color.notation));
+ showSoilStep('eye','4／5　先選你用眼睛比的答案',soilNode('p','soil-note',`${page.id} 頁`),grid,soilActions(soilButton('返回',showSoilTap,'soilBack'),soilButton('略過',()=>answer(null),'soilSkip')));
+}
+function soilCard(tag,swatch,title,detail){
+ const card=soilNode(tag,'soil-card'),colour=soilNode('span','soil-swatch');colour.style.background=swatch;
+ card.append(colour,soilNode('strong','',title),soilNode('span','soil-card-name',detail));
+ return card;
+}
+function showSoilResult(){
+ const back=soilButton('返回',()=>{if(soilSettled())showSoilTap();},'soilBack');
+ let chips,sample,result;
+ try{
+  const image=soil.photo.getContext('2d').getImageData(0,0,soil.photo.width,soil.photo.height);
+  chips=sampleChips(image,soil.anchors,soil.page);sample=sampleSoil(image,soil.point,soilRadius(soil.anchors));result=matchSoil(chips,sample);
+ }catch(error){showSoilStep('result','沒有算出結果',soilNode('p','soil-warning',error.message),soilActions(back));return;}
+ soil.revealed=true;
+ soil.pending={page:soil.page,lab:linearToLab(sample),estimate:result.estimate,top:result.top,source:soil.source,quality:result.quality};
+ const row=soilNode('div','soil-results');row.append(soilCard('div',linearToHex(sample),'這次的土','取樣色'));
+ for(const {notation,name} of result.top){
+  const card=soilCard('button',linearToHex(chips.find(c=>c.notation===notation).rgb),notation,name);
+  card.type='button';card.dataset.notation=notation;card.setAttribute('aria-label',`${notation} ${name}`);card.onclick=()=>{if(soilSettled())pickMunsell({notation,name});};row.append(card);
+ }
+ const content=[soilNode('p','soil-lead','請對照實體色卡再選'),row,soilNode('p','soil-note',soil.eye?`你用眼睛選的：${soil.eye}`:'眼睛的答案：略過')];
+ if(result.quality==='check'){
+  const warning=soilNode('div','soil-warning');warning.append(soilNode('p','','色卡可能反光或沒對齊，建議重拍'),soilButton('重拍',()=>{if(soilSettled())showSoilPhoto();},'soilRetake'));
+  content.unshift(warning);
+ }
+ showSoilStep('result','5／5　最像的 3 格',...content,soilActions(back,soilButton('都不像，自己選',()=>{if(!soilSettled())return;munsellPage=soil.page;leaveSoilFlow();},'soilNone')));
 }
 function editDrillingLayer(index){
  const hole=drillingHole(),l=hole.layers[index],f=drillingForm;
