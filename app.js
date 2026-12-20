@@ -54,6 +54,8 @@ import {isHeif,heifToJpeg,jpegName,canDecode,describeFormat} from './heic.js';
 import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
 import {AREA_DATA} from './area-data.js';
 import {createAreaMatcher,areaReferenceText} from './area-reference.js';
+import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97} from './drill-plan.js';
+import {createDrillMap} from './drill-map.js';
 let areaMatcher;try{areaMatcher=createAreaMatcher(AREA_DATA);}catch{areaMatcher=()=>({status:'unavailable',reason:'dataset-invalid',candidates:[],datasetVersion:AREA_DATA?.version});}
 const areaReference=p=>{if(!projectInfo(projectOf(p)).areaReference)return null;try{return areaMatcher(p);}catch{return {status:'unavailable',reason:'dataset-invalid',candidates:[]};}};
 const $=id=>document.getElementById(id);
@@ -229,7 +231,7 @@ function sensors(){
 }
 setInterval(sensors,1000);
 if(/iPhone|iPod/.test(navigator.userAgent)&&!standaloneApp()&&$('fullscreenHint'))$('fullscreenHint').hidden=false;
-function tab(name){if(name==='editor'&&!edit)return;const shown=projectTabs(currentProject);if(name!=='editor'&&!shown.includes(name))name=shown[0];closeCoordinateAlbum(false);closePhrasePickers();if(name!=='camera')stop();active=name;for(const n of ALL_TABS)$(n).hidden=n!==name;$('editor').hidden=name!=='editor'||!edit;$('editingTab').hidden=true;$('appendToEditor').hidden=$('returnToEditor').hidden=!edit;$('compose').hidden=!!edit;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===name));if(name==='editor'){renderOrder();$('editor').scrollIntoView({block:'start'});const h=$('editor').querySelector('h2');h.tabIndex=-1;h.focus({preventScroll:true});}if(name==='monitoring'){updateMonUI();if(isNuke1())hydrateNuke1UI();}if(name==='holes')renderDrillingBackup();if(name==='specimen')renderSpecimen();}
+function tab(name){if(name==='editor'&&!edit)return;const shown=projectTabs(currentProject);if(name!=='editor'&&!shown.includes(name))name=shown[0];closeCoordinateAlbum(false);closePhrasePickers();if(name!=='camera')stop();active=name;for(const n of ALL_TABS)$(n).hidden=n!==name;$('editor').hidden=name!=='editor'||!edit;$('editingTab').hidden=true;$('appendToEditor').hidden=$('returnToEditor').hidden=!edit;$('compose').hidden=!!edit;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===name));if(name==='editor'){renderOrder();$('editor').scrollIntoView({block:'start'});const h=$('editor').querySelector('h2');h.tabIndex=-1;h.focus({preventScroll:true});}if(name==='monitoring'){updateMonUI();if(isNuke1())hydrateNuke1UI();}if(name==='holes')renderDrillingBackup();else stopPlanLocation();if(name==='specimen')renderSpecimen();}
 window.tab=tab;
 document.querySelectorAll('[data-tab]').forEach(b=>{b.onclick=()=>tab(b.dataset.tab);b.setAttribute('aria-pressed',String(b.dataset.tab===active));});
 function currentCamera(session){return session===cameraSession&&active==='camera'&&!document.hidden;}
@@ -1147,9 +1149,10 @@ function buildDrillingUI(){
  function chipGroup(parent,id,title){const wrap=el('div','','','drilling-chip-group'),caption=el('p',id+'Title',title,'drilling-chip-title'),row=el('div',id,'','drilling-chips');row.setAttribute('role','group');row.setAttribute('aria-labelledby',caption.id);wrap.append(caption,row);parent.append(wrap);return wrap;}
  const nudge=el('div','drillingBackupNudge','','drilling-nudge');nudge.hidden=true;nudge.append(el('p','drillingNudgeText'),button('drillingNudgeBackup','去備份',()=>{tab('holes');$('drillingBackup').scrollIntoView({block:'start'});}));box.append(nudge);
  const start=card('01','開始鑽探','drillingStart');
- start.append(button('drillingStartNew','＋ 開新孔',()=>runDrilling(openNewHole)),button('drillingResume','',()=>{const last=lastWorkedHole(drillingHoles);if(last)openDrillingHole(last.id);}),el('p','','之前的孔都在下方「孔列表」分頁，點一下就能跳回去。','export-note'));
+ start.append(button('drillingStartNew','＋ 開新孔',()=>runDrilling(()=>openNewHole())),button('drillingResume','',()=>{const last=lastWorkedHole(drillingHoles);if(last)openDrillingHole(last.id);}),el('p','','之前的孔都在下方「孔列表」分頁，點一下就能跳回去。','export-note'));
+ buildPlanCard(card('圖','孔位圖','drillingPlan',holesTab),{el,button});
  const holes=card('01','鑽探孔','drillingHoles',holesTab);
- holes.append(button('drillingNewHole','＋ 開新孔',()=>runDrilling(openNewHole)),el('p','drillingListStatus','','drilling-status'),el('div','drillingHoleList'));
+ holes.append(button('drillingNewHole','＋ 開新孔',()=>runDrilling(()=>openNewHole())),el('p','drillingListStatus','','drilling-status'),el('div','drillingHoleList'));
  const editor=card('01','逐層紀錄','drillingEditor');editor.hidden=true;
  const head=el('div','','','drilling-editor-head');head.append(button('drillingBack','← 孔列表',closeDrillingHole),el('p','drillingHoleSummary'));editor.append(head);
  const form=el('form','drillingForm');form.noValidate=true;form.onsubmit=e=>e.preventDefault();editor.append(form);
@@ -1223,7 +1226,7 @@ function buildDrillingUI(){
   input.addEventListener('compositionend',()=>renderHoleFacts());
   for(const type of ['click','keyup','focus'])input.addEventListener(type,e=>{if(!e.isComposing)renderHoleFacts();});
  }
- const bottom=el('div','','','drilling-bottom-row');bottom.append(button('drillingNextHole','＋ 開新孔',()=>runDrilling(openNewHole)),button('drillingDeleteHole','刪除此孔',()=>runDrilling(removeDrillingHole),'danger'));
+ const bottom=el('div','','','drilling-bottom-row');bottom.append(button('drillingNextHole','＋ 開新孔',()=>runDrilling(()=>openNewHole())),button('drillingDeleteHole','刪除此孔',()=>runDrilling(removeDrillingHole),'danger'));
  editor.append(el('p','drillingStatus','','drilling-status'),bottom);
  editor.querySelector('#drillingStatus').setAttribute('role','status');
  const output=card('02','輸出鑽探紀錄','drillingOutput',holesTab);
@@ -1249,7 +1252,7 @@ function buildDrillingUI(){
 function hydrateDrillingUI(){
  if(drillingProject===currentProject){renderDrilling();return;}
  askDrillingPersistence();
- drillingProject=currentProject;drillingHoles=[];drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';drillingExportChoice=new Map();drillingListKey='';
+ drillingProject=currentProject;drillingHoles=[];drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';drillingExportChoice=new Map();drillingListKey='';loadPlan();
  const key=projectKey(DRILLING_FOLDER_KEY,currentProject),folder=readOptionalSetting(key)||'';$('drillingFolder').value=folder;$('drillingFolderPath').value=savedFolderPath(key,folder)||(folder?'已儲存的資料夾（請重新選擇）':'');
  renderDrilling();drillingSay('正在讀取本機鑽探紀錄…');
  const generation=++drillingGeneration,project=currentProject;
@@ -1274,16 +1277,75 @@ function saveDrillingHole(next){
 function editDrillingHole(patch){
  const hole=drillingHole();if(!hole)return;
  try{saveDrillingHole({...hole,...patch}).catch(()=>{ /* Shown by the save queue. */ });}catch(error){drillingSay('未存入：'+error.message);return;}
- renderDrillingList();renderDrillingSummary();renderDrillingBackup();
+ renderPlan();renderDrillingList();renderDrillingSummary();renderDrillingBackup();
 }
+// ── 孔位圖：匯入的預定孔位，只存在這支手機；狀態由孔號對到本機的鑽探孔 ──
+const DRILLING_PLAN_KEY='field-drilling-plan';
+let drillPlan=null,drillMap=null,planSelected=null,planMe=null,planWatch=null;
+const PLAN_STATES={todo:'未鑽',drilling:'鑽探中',done:'完成'};
+function buildPlanCard(box,{el,button}){
+ const file=el('input','planFile','','drilling-file-input');file.type='file';file.accept='.csv,.txt,text/csv,text/comma-separated-values,text/plain,application/vnd.ms-excel';file.tabIndex=-1;file.setAttribute('aria-hidden','true');
+ file.onchange=async()=>{const chosen=file.files[0];file.value='';if(chosen)await importPlan(chosen);};
+ const body=el('div','planBody');body.hidden=true;
+ const legend=el('p','planLegend','','plan-legend');for(const state of Object.keys(PLAN_STATES)){const item=el('span');item.dataset.state=state;item.append(el('i'),el('span','plan-'+state));legend.append(item);}
+ const frame=el('div','','','plan-frame'),canvas=el('canvas','planMap');canvas.setAttribute('role','img');
+ const zoom=el('div','','','plan-zoom');for(const [label,name,act] of [['＋','放大',()=>drillMap.zoomBy(2)],['－','縮小',()=>drillMap.zoomBy(.5)],['全','看全部孔位',()=>drillMap.fit()]]){const b=button('',label,act);b.setAttribute('aria-label',name);zoom.append(b);}
+ frame.append(canvas,el('span','','北 ↑','plan-north'),zoom);
+ const find=el('div','','','plan-find'),query=el('input','planQuery');query.type='text';query.placeholder='輸入孔號，例如 A012';query.maxLength=20;query.autocomplete='off';query.enterKeyHint='search';query.setAttribute('aria-label','找孔號');query.setAttribute('autocapitalize','characters');
+ const search=()=>{const hit=drillPlan&&findPoint(drillPlan.points,query.value);if(!hit){$('planStatus').textContent=query.value.trim()?`孔位裡沒有 ${query.value.trim()}`:'請先輸入孔號';return;}$('planStatus').textContent='';query.blur();pickPlanPoint(hit.no,true);};
+ query.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();search();}});find.append(query,button('planFind','找孔',search));
+ const pick=el('div','planPick','','plan-pick');pick.setAttribute('role','status');
+ body.append(legend,frame,button('planLocate','顯示我的位置',togglePlanLocation),el('p','planHere','','plan-here'),pick,find);
+ box.append(el('p','planIntro','匯入孔位 CSV（孔號和 TWD97 座標），就能在圖上看到每一孔的位置和進度。','export-note'),body,el('p','planStatus','','drilling-status'),button('planImport','匯入孔位 CSV',()=>file.click()),file,el('p','planNote','','export-note'));
+ box.querySelector('#planStatus').setAttribute('role','status');
+ drillMap=createDrillMap(canvas,{onPick:no=>pickPlanPoint(no)});
+}
+function loadPlan(){stopPlanLocation();drillPlan=readPlan(readOptionalSetting(projectKey(DRILLING_PLAN_KEY,currentProject)));planSelected=null;$('planStatus').textContent='';$('planQuery').value='';drillMap.select(null);drillMap.setPoints(drillPlan?planStatus(drillPlan.points,[]):[],{fit:true});}
+async function importPlan(file){
+ try{
+  const points=parsePlan(await file.text()),plan={name:file.name,importedAt:Date.now(),points},before=drillPlan?.points.length;
+  const storage=safeGetLocalStorage();if(!storage)throw Error('這個瀏覽器不能儲存孔位');storage.setItem(projectKey(DRILLING_PLAN_KEY,currentProject),storePlan(plan));
+  loadPlan();renderPlan();$('planStatus').textContent=`已匯入 ${points.length} 孔（${points[0].no}～${points.at(-1).no}）${before?`，取代原本的 ${before} 孔；已寫的鑽探紀錄不受影響`:''}`;
+ }catch(error){$('planStatus').textContent='未匯入：'+error.message+(drillPlan?'。原本的孔位還在':'');}
+}
+function renderPlan(){
+ const on=!!drillPlan;$('planBody').hidden=!on;$('planIntro').hidden=on;$('planImport').textContent=on?'換一份孔位 CSV':'匯入孔位 CSV';
+ $('planNote').textContent=on?`${drillPlan.name}，${new Date(drillPlan.importedAt).toLocaleDateString('zh-TW')} 匯入。孔位只存在這支手機，不在 .tar 備份裡；進度只算這支手機上的鑽探孔。`:'';
+ if(!on)return;
+ const points=planStatus(drillPlan.points,drillingHoles),counts=planCounts(points);
+ for(const [state,label] of Object.entries(PLAN_STATES))$('plan-'+state).textContent=`${label} ${counts[state]}`;
+ $('planMap').setAttribute('aria-label',`孔位圖，共 ${counts.total} 孔，完成 ${counts.done}，鑽探中 ${counts.drilling}，未鑽 ${counts.todo}`);
+ drillMap.setPoints(points);drillMap.setPosition(planMe);
+ const here=$('planHere');here.hidden=!planMe;
+ if(planMe){const near=nearestPoint(points,planMe),todo=nearestPoint(points.filter(p=>p.state==='todo'),planMe),say=p=>`${p.no}，${directionTo(planMe,p)}方 ${Math.round(distanceTo(planMe,p))} 公尺`;
+  here.textContent=`最近的孔：${say(near)}${todo&&todo.no!==near.no?`\n最近的未鑽孔：${say(todo)}`:''}\n手機定位誤差約 ±${Math.round(planMe.accuracyM)} 公尺，只能帶你走到附近，孔位仍以現場放樣為準。`;}
+ const box=$('planPick'),point=points.find(p=>p.no===planSelected);
+ if(!point){box.replaceChildren(text('p','點圖上的孔，可以看孔號、座標和進度。'));return;}
+ const go=text('button',point.hole?'打開這孔的紀錄':`開 ${point.no} 的鑽探紀錄`);go.type='button';go.id='planOpen';
+ go.onclick=()=>{if(point.hole)openDrillingHole(point.hole.id);else runDrilling(()=>openNewHole(point.no));};
+ box.replaceChildren(text('strong',`${point.no} · ${PLAN_STATES[point.state]}`),text('p',`東距 ${point.x.toFixed(2)}　北距 ${point.y.toFixed(2)}（TWD97）`),...planMe?[text('p',`從你的位置往${directionTo(planMe,point)}方 ${Math.round(distanceTo(planMe,point))} 公尺`)]:[],go);
+}
+function pickPlanPoint(no,reveal=false){planSelected=no;drillMap.select(no,{reveal});renderPlan();}
+function stopPlanLocation(){
+ if(planWatch!==null)navigator.geolocation?.clearWatch(planWatch);const was=planWatch!==null||planMe;planWatch=null;planMe=null;
+ if($('planLocate')){$('planLocate').textContent='顯示我的位置';if(was){drillMap.setPosition(null);renderPlan();}}
+}
+function togglePlanLocation(){
+ if(planWatch!==null){stopPlanLocation();$('planStatus').textContent='';return;}
+ if(!navigator.geolocation){$('planStatus').textContent='這個瀏覽器不支援定位';return;}
+ $('planStatus').textContent='正在定位…';$('planLocate').textContent='停止顯示我的位置';
+ planWatch=navigator.geolocation.watchPosition(p=>{if(planWatch===null)return;planMe={...toTwd97(p.coords),accuracyM:p.coords.accuracy};$('planStatus').textContent='';renderPlan();},
+  e=>{if(planWatch===null)return;if(e.code===1)stopPlanLocation();$('planStatus').textContent=e.code===1?'沒有定位權限，請在手機設定允許這個網站使用位置':'暫時收不到定位，會繼續嘗試';},{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPlanLocation();});
 async function runDrilling(action){
  if(drillingWorking)return;drillingWorking=true;$('drillingMonitoring').classList.add('is-working');
  try{await action();}catch(error){drillingSay('未完成：'+error.message);if(active==='holes')$('drillingExportStatus').textContent='未完成：'+error.message;}
  finally{drillingWorking=false;$('drillingMonitoring').classList.remove('is-working');}
 }
-async function openNewHole(){
+async function openNewHole(plannedNo){
  const last=[...drillingHoles].sort((a,b)=>a.createdAt-b.createdAt).at(-1);
- const hole=newHole({id:crypto.randomUUID(),projectId:currentProject,holeNo:last?nextHoleNo(last.holeNo):'A01',workDay:activeDay,siteName:readOptionalSetting(projectKey(DRILLING_SITE_KEY,currentProject))||'',tool:last?.tool??'',weather:last?.workDay===activeDay?last.weather:'',now:Date.now()});
+ const hole=newHole({id:crypto.randomUUID(),projectId:currentProject,holeNo:plannedNo??(last?nextHoleNo(last.holeNo):drillPlan?.points[0].no??'A01'),workDay:activeDay,siteName:readOptionalSetting(projectKey(DRILLING_SITE_KEY,currentProject))||'',tool:last?.tool??'',weather:last?.workDay===activeDay?last.weather:'',now:Date.now()});
  await saveDrillingHole(hole);openDrillingHole(hole.id);drillingSay(`已開新孔 ${holeName(hole)}；輸入第一層的底部深度`);
 }
 function readLayerDraft(id){
@@ -1309,7 +1371,7 @@ function closeDrillingHole(){
  drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';try{safeGetLocalStorage()?.removeItem(projectKey(DRILLING_OPEN_KEY,currentProject));}catch{}
  renderDrilling();tab('holes');window.scrollTo(0,0);
 }
-function renderDrilling(){if(!$('drillingMonitoring'))return;const open=!!drillingHole();const last=lastWorkedHole(drillingHoles);$('drillingStart').hidden=open;$('drillingEditor').hidden=!open;$('drillingResume').hidden=!last;if(last)$('drillingResume').textContent=`繼續上一孔 ${holeName(last)}`;renderDrillingList();renderDrillingEditor();renderDrillingExport();renderDrillingBackup();}
+function renderDrilling(){if(!$('drillingMonitoring'))return;const open=!!drillingHole();const last=lastWorkedHole(drillingHoles);$('drillingStart').hidden=open;$('drillingEditor').hidden=!open;$('drillingResume').hidden=!last;if(last)$('drillingResume').textContent=`繼續上一孔 ${holeName(last)}`;renderPlan();renderDrillingList();renderDrillingEditor();renderDrillingExport();renderDrillingBackup();}
 function renderDrillingList(){
  const holes=sortHoles(drillingHoles),dup=duplicateHoleNos(holes);
  const key=JSON.stringify(holes.map(h=>[h.id,h.holeNo,h.workDay,h.status,holeDepth(h),h.layers.length,representativePhoto(h)??null]));

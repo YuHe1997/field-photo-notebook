@@ -1,0 +1,70 @@
+// Planned drilling points (孔位) imported from a CSV. Pure: no DOM, no storage, no sensors.
+// Coordinates are TWD97 TM2 zone 121, in metres, exactly as the GIS export gives them.
+export class PlanError extends Error{constructor(message){super(message);this.name='PlanError';}}
+const fail=message=>{throw new PlanError(message);};
+const MAX_POINTS=5000;
+// Main-island TWD97 ranges do not overlap, so a value says by itself whether it is the easting or the northing.
+const isX=n=>n>=100000&&n<=400000,isY=n=>n>=2400000&&n<=2850000;
+// Hole numbers match whatever the case or zero padding: a001 = A001 = A1.
+export const holeKey=no=>String(no??'').normalize('NFKC').trim().toUpperCase().replace(/\d+/g,d=>d.replace(/^0+(?=\d)/,''));
+
+function csvRows(text){
+ const rows=[];let row=[],cell='',quoted=false;
+ for(let i=0;i<text.length;i++){const c=text[i];
+  if(quoted){if(c!=='"')cell+=c;else if(text[i+1]==='"'){cell+='"';i++;}else quoted=false;}
+  else if(c==='"'&&!cell)quoted=true;
+  else if(c===','||c==='\t'||c===';'){row.push(cell.trim());cell='';}
+  else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell.trim());rows.push(row);row=[];cell='';}
+  else cell+=c;}
+ row.push(cell.trim());rows.push(row);return rows;
+}
+const numberOf=s=>/^\d+(\.\d+)?$/.test(s)?Number(s):NaN;
+// Column order is free. The hole number is the 「孔號／編號」 column when a header names one, otherwise the first other filled cell.
+export function parsePlan(text){
+ if(typeof text!=='string'||text.startsWith('PK')||text.includes('\u0000'))fail('這不是 CSV 檔。Excel 請先另存成 CSV；kmz 不能直接匯入');
+ const points=[],seen=new Map();let noColumn=-1;
+ for(const [i,row] of csvRows(text.replace(/^\uFEFF/,'')).entries()){
+  if(row.every(c=>!c))continue;
+  const values=row.map(numberOf),xi=values.findIndex(isX),yi=values.findIndex(isY),line=`第 ${i+1} 列`;
+  if(xi<0||yi<0){if(points.length||noColumn>=0||values.some(Number.isFinite))fail(`${line}讀不到座標；需要 TWD97 的東距與北距（公尺）`);noColumn=row.findIndex(c=>/孔號|孔位|編號|hole/i.test(c));continue;}
+  const no=noColumn>=0?row[noColumn]:row.find((c,j)=>c&&j!==xi&&j!==yi);
+  if(!no)fail(`${line}沒有孔號`);if(no.length>20)fail(`${line}的孔號太長`);
+  const key=holeKey(no);if(seen.has(key))fail(`${line}的孔號 ${no} 和 ${seen.get(key)} 重複`);seen.set(key,no);
+  points.push({no,x:values[xi],y:values[yi]});if(points.length>MAX_POINTS)fail(`孔位超過 ${MAX_POINTS} 個`);
+ }
+ return points.length?points:fail('檔案裡沒有孔位');
+}
+export const storePlan=({name,importedAt,points})=>JSON.stringify({version:1,name,importedAt,points:points.map(p=>[p.no,p.x,p.y])});
+// Anything unreadable is no plan: the CSV can be imported again.
+export function readPlan(json){
+ try{
+  const d=JSON.parse(json),points=d.points.map(([no,x,y])=>({no,x,y}));
+  return d.version===1&&typeof d.name==='string'&&Number.isFinite(d.importedAt)&&points.length&&points.every(p=>typeof p.no==='string'&&p.no&&isX(p.x)&&isY(p.y))?{name:d.name,importedAt:d.importedAt,points}:null;
+ }catch{return null;}
+}
+
+// WGS84 → TWD97 TM2 (central meridian 121°, GRS80). The two datums agree far closer than a phone fix does.
+export function toTwd97({latitude,longitude}){
+ const rad=Math.PI/180,a=6378137,f=1/298.257222101,k=.9999,e2=f*(2-f),ep=e2/(1-e2),p=latitude*rad,c=Math.cos(p),A=(longitude-121)*rad*c;
+ const N=a/Math.sqrt(1-e2*Math.sin(p)**2),T=Math.tan(p)**2,C=ep*c*c;
+ const M=a*((1-e2/4-3*e2**2/64-5*e2**3/256)*p-(3*e2/8+3*e2**2/32+45*e2**3/1024)*Math.sin(2*p)+(15*e2**2/256+45*e2**3/1024)*Math.sin(4*p)-35*e2**3/3072*Math.sin(6*p));
+ return {x:250000+k*N*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*ep)*A**5/120),y:k*(M+N*Math.tan(p)*(A*A/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*ep)*A**6/720))};
+}
+export const distanceTo=(from,to)=>Math.hypot(to.x-from.x,to.y-from.y);
+const COMPASS=['北','東北','東','東南','南','西南','西','西北'];
+export const directionTo=(from,to)=>COMPASS[Math.round(((Math.atan2(to.x-from.x,to.y-from.y)*180/Math.PI+360)%360)/45)%8];
+export const nearestPoint=(points,at)=>points.reduce((best,p)=>!best||distanceTo(at,p)<distanceTo(at,best)?p:best,null);
+
+// Each planned point with the hole record that carries its number. Two records with one number: the finished one, then the latest.
+export function planStatus(points,holes){
+ const byKey=new Map(),rank=h=>(h.status==='done'?1e15:0)+h.updatedAt;
+ for(const h of holes){const key=holeKey(h.holeNo),old=byKey.get(key);if(key&&(!old||rank(h)>rank(old)))byKey.set(key,h);}
+ return points.map(p=>{const hole=byKey.get(holeKey(p.no))??null;return {...p,hole,state:hole?hole.status:'todo'};});
+}
+export const planCounts=points=>({total:points.length,done:points.filter(p=>p.state==='done').length,drilling:points.filter(p=>p.state==='drilling').length,todo:points.filter(p=>p.state==='todo').length});
+// An exact number wins; otherwise digits alone find the hole when only one ends in that number (12 → A012).
+export function findPoint(points,query){
+ const key=holeKey(query);if(!key)return null;
+ const exact=points.find(p=>holeKey(p.no)===key);if(exact||!/^\d+$/.test(key))return exact??null;
+ const ending=points.filter(p=>/(\d+)$/.exec(holeKey(p.no))?.[1]===key);return ending.length===1?ending[0]:null;
+}

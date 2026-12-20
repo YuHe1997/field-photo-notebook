@@ -1151,3 +1151,24 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .soil-swatch { display: block; height: 112px; border-radius: 6px; }
 .soil-card strong { font-size: 14px; }
 .soil-card-name { font-size: 12px; font-weight: 500; color: var(--ink-2); overflow-wrap: anywhere; }
+/* 孔位圖 */
+#planBody[hidden], #planIntro[hidden], #planHere[hidden] { display: none !important; }
+.plan-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.plan-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.plan-legend i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #675e4d; background: #fffdf8; }
+.plan-legend [data-state="drilling"] i { background: #f2b134; border-color: #5e3b06; }
+.plan-legend [data-state="done"] i { background: #1a4a3c; border-color: #1a4a3c; }
+.plan-frame { position: relative; margin: 0 0 10px; }
+#planMap { display: block; width: 100%; height: min(100vw, 62vh); min-height: 260px; max-height: 620px; border: 1px solid var(--line); border-radius: var(--radius); background: #f8f3e8; touch-action: pan-y; }
+.plan-north { position: absolute; left: 10px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 253, 248, .88); font-size: 13px; font-weight: 700; pointer-events: none; }
+.plan-zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 6px; }
+.plan-zoom button { width: 44px; min-width: 44px; min-height: 44px; padding: 0 !important; font-size: 18px; font-weight: 700; background: rgba(255, 253, 248, .94); }
+.plan-here { white-space: pre-line; margin: 10px 0; font-size: 15px; line-height: 1.6; }
+.plan-pick { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.plan-pick p { margin: 4px 0; font-size: 15px; }
+.plan-pick strong { font-size: 20px; }
+#planOpen { width: 100%; min-height: 52px; margin-top: 8px; }
+#planLocate, #planImport { width: 100%; min-height: 52px; }
+.plan-find { display: flex; gap: 8px; margin: 10px 0; }
+.plan-find input { flex: 1; min-width: 0; min-height: 52px; font-size: 17px; }
+#planFind { flex-shrink: 0; min-height: 52px; }
