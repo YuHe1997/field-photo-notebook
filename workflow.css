@@ -1198,3 +1198,7 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 #backupChooseFolder { min-height: 44px; }
 .backup-folder .drilling-status { grid-column: 1 / -1; margin: 0; }
 #drillingBackupNow.backup-download, #drillingBackupNow.backup-download:hover:enabled { width: 100%; min-height: 48px; font-size: 16px; font-weight: 600; background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
+
+.cloud-restore-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; flex-basis: 100%; }
+.cloud-restore-list:empty { display: none; }
+.cloud-restore-list button { min-height: 44px; text-align: left; }

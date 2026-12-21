@@ -420,3 +420,64 @@ export async function uploadBackup(blob,name,folderId,{onProgress}={}){
  if(!file?.id||Number(file.size)!==blob.size)throw new DriveError('api',`雲端檔案大小和備份不符（${file?.size??'未知'}／${blob.size} bytes），這次不算備份完成；請再按一次。`);
  return {id:file.id,name:file.name||name,webViewLink:file.webViewLink||`https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`};
 }
+
+// ── 增量雲端備份（R97）：照片一張一個檔，appProperties 記 photoId 與 sha256；雲端已有的不再傳 ──
+export const BACKUP_PHOTO_FOLDER='備份照片';
+const BACKUP_TAG='fieldNotebookBackup';
+const transient=e=>e instanceof DriveError&&(e.kind==='network'||e.kind==='api'&&/回報 (429|5\d\d)/.test(e.message));
+// Network drops and Google's 429/5xx get a few more tries with a growing pause; everything else stops at once.
+export async function retrying(fn,{retries=3,wait=ms=>new Promise(r=>setTimeout(r,ms))}={}){
+ for(let n=0;;n++){try{return await fn();}catch(e){if(n>=retries||!transient(e))throw e;await wait(1000*2**n);}}
+}
+async function listAll(params){
+ const files=[],seen=new Set();let pageToken;
+ do{
+  const p=new URLSearchParams({...params,supportsAllDrives:'true',includeItemsFromAllDrives:'true'});if(pageToken)p.set('pageToken',pageToken);
+  const data=await retrying(()=>api(`https://www.googleapis.com/drive/v3/files?${p}`));
+  files.push(...(data.files||[]));pageToken=data.nextPageToken;
+  if(pageToken&&seen.has(pageToken))throw new DriveError('api','Drive 分頁回應重複，請重新讀取。');
+  if(pageToken)seen.add(pageToken);
+ }while(pageToken);
+ return files;
+}
+const checkId=id=>{if(!/^[\w-]+$/.test(id||''))throw new DriveError('input','資料夾或檔案 ID 格式無效。');return id;};
+export async function ensureBackupPhotoFolder(folderId){await verifyFolder(checkId(folderId));return ensureNamedFolder(folderId,BACKUP_PHOTO_FOLDER);}
+// photoId:sha256 -> {id,size}. Google's own sha256Checksum wins over the label we wrote; a file whose bytes no longer
+// match its label is left out, so that photo is sent again.
+export async function listBackupPhotos(photoFolderId){
+ const files=await listAll({q:`'${checkId(photoFolderId)}' in parents and trashed = false`,fields:'nextPageToken,files(id,size,sha256Checksum,appProperties)',pageSize:'1000'});
+ const have=new Map();
+ for(const f of files){
+  const {photoId,sha256}=f.appProperties||{};
+  if(!photoId||!/^[a-f0-9]{64}$/.test(sha256||'')||f.sha256Checksum&&f.sha256Checksum!==sha256)continue;
+  have.set(`${photoId}:${sha256}`,{id:f.id,size:Number(f.size)});
+ }
+ return have;
+}
+export async function uploadBackupPhoto(blob,{name,photoId,sha256,mime},photoFolderId){
+ const type=mime||blob.type||'image/jpeg';
+ const file=await retrying(()=>uploadMultipart({name,mimeType:type,parents:[photoFolderId],appProperties:{photoId,sha256}},blob,type,'id,size,sha256Checksum'));
+ if(!file.id||Number(file.size)!==blob.size||file.sha256Checksum&&file.sha256Checksum!==sha256)throw new DriveError('api',`照片 ${name} 傳上去後核對不符，這次不算備份完成；請再按一次。`);
+ return {id:file.id};
+}
+// Written last: a backup shows up in the restore list only once every photo it names is on Drive.
+export async function uploadBackupManifest(manifest,name,folderId){
+ const blob=new Blob([JSON.stringify(manifest)],{type:'application/json'});
+ const file=await retrying(()=>uploadMultipart({name,mimeType:'application/json',parents:[checkId(folderId)],appProperties:{[BACKUP_TAG]:'1'}},blob,'application/json','id,name,size,webViewLink'));
+ if(!file.id||Number(file.size)!==blob.size)throw new DriveError('api','備份清單傳上去後大小不符，這次不算備份完成；請再按一次。');
+ return file;
+}
+export const listBackupManifests=folderId=>listAll({q:`'${checkId(folderId)}' in parents and appProperties has { key='${BACKUP_TAG}' and value='1' } and trashed = false`,fields:'nextPageToken,files(id,name,createdTime)',orderBy:'createdTime desc',pageSize:'100'});
+async function download(id){
+ const access=await authorize();let response;
+ try{response=await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(checkId(id))}?alt=media&supportsAllDrives=true`,{headers:{Authorization:`Bearer ${access}`}});}
+ catch{throw new DriveError('network','網路中斷，雲端備份沒有下載完；請在網路穩定時再試。');}
+ if(response.status===401){token=null;expiresAt=0;throw new DriveError('auth','Google 授權已過期，請重新登入後再還原。');}
+ if(!response.ok)throw new DriveError('api',`Google API 回報 ${response.status}：雲端備份的檔案讀不到（可能被移到垃圾桶）。`);
+ return response.blob();
+}
+export const downloadBackupPhoto=id=>retrying(()=>download(id));
+export async function downloadBackupManifest(id){
+ const blob=await retrying(()=>download(id));
+ try{return JSON.parse(await blob.text());}catch{throw new DriveError('api','雲端備份清單無法讀取。');}
+}
