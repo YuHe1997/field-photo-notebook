@@ -1202,3 +1202,5 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .cloud-restore-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; flex-basis: 100%; }
 .cloud-restore-list:empty { display: none; }
 .cloud-restore-list button { min-height: 44px; text-align: left; }
+.backup-folder .backup-from { grid-column: 1 / -1; }
+#backupCloudLast, #backupCloudLastMain { white-space: pre-line; }

@@ -2,6 +2,15 @@
 // 照片一張一個檔，雲端已有同一張、同一個指紋（sha256）的就不再傳；備份清單（.json）最後才寫，
 // 所以只有照片全部傳完的備份會出現在「從雲端還原」的清單裡。drive 由呼叫端傳入，測試時換成假的。
 import {formatPhotoFileName} from './drive.js';
+import {projectOf} from './projects.js';
+import {workDayOf} from './core.js';
+
+// 老闆 12-21：工地訊號差，全部 300MB 傳不完。雲端備份只含目前這個專案、起始日（含）以後的照片，
+// 加上這個專案的全部鑽探孔；起始日以前的照片不在雲端備份裡，孔記錄裡指向它們的照片會被拿掉。
+export function scopeBackup(snapshot,holes,{projectId,fromDay}){
+ const photos=snapshot.photos.filter(p=>projectOf(p)===projectId&&workDayOf(p)>=fromDay),ids=new Set(photos.map(p=>p.id));
+ return {snapshot:{...snapshot,photos,groups:snapshot.groups.filter(g=>g.photoIds?.length&&g.photoIds.every(id=>ids.has(id)))},holes:holes.filter(h=>h?.projectId===projectId)};
+}
 
 export const backupPhotoKey=(id,sha256)=>`${id}:${sha256}`;
 export const missingPhotos=(photos,have)=>photos.filter(x=>have.get(backupPhotoKey(x.record.id,x.record.sha256))?.size!==x.blob.size);
