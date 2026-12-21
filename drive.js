@@ -378,3 +378,45 @@ export async function appendMonitoringRecord({masterId,tabId,sourceId,day,record
  return {replaced,name:checked.file.name,webViewLink:`https://docs.google.com/document/d/${encodeURIComponent(masterId)}/edit`,images:actualImages,rows:result.tableRows.length};
 }
 
+
+// ── 備份到雲端硬碟：分段上傳（Drive resumable upload），斷線時問伺服器收到哪裡再接著送 ──
+export const UPLOAD_CHUNK=8*1024*1024; // Drive wants multiples of 256 KiB.
+const receivedUpTo=response=>{const m=/bytes=0-(\d+)/.exec(response.headers.get('Range')||'');return m?Number(m[1])+1:null;};
+// send(url,init) is fetch with the token added. A 308 is Drive's "keep going"; it may hide its Range header from the page,
+// and then the chunk just sent is taken as received. Network failures and 5xx ask where to resume, a few times, with a pause.
+export async function sendResumable(session,blob,{send,chunkSize=UPLOAD_CHUNK,onProgress=()=>{},retries=4,wait=ms=>new Promise(r=>setTimeout(r,ms))}){
+ const total=blob.size;let offset=0,failures=0;
+ const finish=async response=>{try{return await response.json();}catch{throw new DriveError('api','Drive 沒有回報上傳結果；請到雲端硬碟檢查檔案。');}};
+ const recover=async(error)=>{
+  if(++failures>retries)throw error;await wait(1000*2**(failures-1));
+  let response;try{response=await send(session,{method:'PUT',headers:{'Content-Range':`bytes */${total}`}});}catch{return;} // still offline: the next loop retries
+  if(response.status===200||response.status===201)return finish(response);
+  if(response.status===308){offset=receivedUpTo(response)??0;return;}
+  if(response.status===404||response.status===410)throw new DriveError('api','上傳中斷太久，雲端已放棄這次上傳；請再按一次備份。');
+ };
+ onProgress(0,total);
+ while(true){
+  const end=Math.min(offset+chunkSize,total);let response;
+  try{response=await send(session,{method:'PUT',headers:{'Content-Range':total?`bytes ${offset}-${end-1}/${total}`:'bytes */0'},body:blob.slice(offset,end)});}
+  catch{const done=await recover(new DriveError('network','網路中斷，備份沒有傳完；請在網路穩定時再按一次。'));if(done)return done;continue;}
+  if(response.status===200||response.status===201){onProgress(total,total);return finish(response);}
+  if(response.status===308){offset=receivedUpTo(response)??end;failures=0;onProgress(offset,total);continue;}
+  if(response.status>=500||response.status===429){const done=await recover(new DriveError('api',`Google 暫時無法接收（${response.status}），備份沒有傳完；請稍後再按一次。`));if(done)return done;continue;}
+  if(response.status===401){token=null;expiresAt=0;throw new DriveError('auth','Google 授權已過期，請重新登入後再備份。');}
+  throw new DriveError('api',`Google 拒絕這次上傳（${response.status}）。`);
+ }
+}
+// The finished file must have exactly the bytes sent: anything else is reported, never called a backup.
+export async function uploadBackup(blob,name,folderId,{onProgress}={}){
+ if(!folderId)throw new DriveError('input','請先選擇備份的雲端資料夾。');
+ await verifyFolder(folderId);const access=await authorize();
+ const send=async(url,init)=>fetch(url,{...init,headers:{...init.headers,Authorization:`Bearer ${access}`}});
+ let start;
+ try{start=await send('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,size,webViewLink',{method:'POST',headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'application/x-tar','X-Upload-Content-Length':String(blob.size)},body:JSON.stringify({name,mimeType:'application/x-tar',parents:[folderId]})});}
+ catch{throw new DriveError('network','網路未回應，備份還沒開始上傳；請檢查連線後再按一次。');}
+ if(start.status===401){token=null;expiresAt=0;throw new DriveError('auth','Google 授權已過期，請重新登入後再備份。');}
+ const session=start.ok&&start.headers.get('Location');if(!session)throw new DriveError('api',`Google 沒有開始這次上傳（${start.status}）。`);
+ const file=await sendResumable(session,blob,{send,onProgress});
+ if(!file?.id||Number(file.size)!==blob.size)throw new DriveError('api',`雲端檔案大小和備份不符（${file?.size??'未知'}／${blob.size} bytes），這次不算備份完成；請再按一次。`);
+ return {id:file.id,name:file.name||name,webViewLink:file.webViewLink||`https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`};
+}

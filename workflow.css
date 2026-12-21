@@ -1190,3 +1190,11 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .plan-arrow-here path { fill: none; stroke: #fff; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
 .plan-guide[data-arrived="true"] .plan-arrow-head { display: none; }
 .plan-guide[data-arrived="true"] .plan-arrow-here { display: inline; }
+/* 備份到雲端硬碟 */
+#drillingBackupCloud { width: 100%; min-height: 56px; font-size: 18px; font-weight: 700; background: var(--brand); border-color: var(--brand); color: #fff; }
+.backup-folder { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 6px 0 12px; }
+.backup-folder label { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.backup-folder input { min-height: 44px; font-size: 15px; }
+#backupChooseFolder { min-height: 44px; }
+.backup-folder .drilling-status { grid-column: 1 / -1; margin: 0; }
+#drillingBackupNow.backup-download, #drillingBackupNow.backup-download:hover:enabled { width: 100%; min-height: 48px; font-size: 16px; font-weight: 600; background: var(--surface); border-color: var(--line-strong); color: var(--ink); }
