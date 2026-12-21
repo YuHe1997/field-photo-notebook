@@ -68,3 +68,27 @@ export function findPoint(points,query){
  const exact=points.find(p=>holeKey(p.no)===key);if(exact||!/^\d+$/.test(key))return exact??null;
  const ending=points.filter(p=>/(\d+)$/.exec(holeKey(p.no))?.[1]===key);return ending.length===1?ending[0]:null;
 }
+
+// ── 找孔箭頭 ──
+// Degrees clockwise from grid north to the target (TWD97 grid north is within a fraction of a degree of true north here).
+export const bearingTo=(from,to)=>(Math.atan2(to.x-from.x,to.y-from.y)*180/Math.PI+360)%360;
+const wrap=d=>((d%360)+360)%360;
+// Which way the top of the screen points. iOS gives webkitCompassHeading; Android gives an absolute alpha
+// (counter-clockwise), and the top edge's horizontal heading is 360-alpha while the phone leans back less than upright.
+// In landscape the screen's top is a side edge: add the screen angle. A relative (non-absolute) alpha is no compass.
+export function screenHeading({webkitCompassHeading,alpha,beta,absolute},screenAngle=0){
+ const turn=Number.isFinite(screenAngle)?screenAngle:0;
+ if(Number.isFinite(webkitCompassHeading)&&webkitCompassHeading>=0)return wrap(webkitCompassHeading+turn);
+ if(absolute===true&&Number.isFinite(alpha)&&(!Number.isFinite(beta)||Math.abs(beta)<90))return wrap(360-alpha+turn);
+ return null;
+}
+// Eases toward a new reading the short way round, so 359° → 1° does not spin the arrow.
+export const smoothHeading=(previous,next,weight=.25)=>previous===null?next:wrap(previous+(((next-previous+540)%360)-180)*weight);
+// -180…180: negative turns left.
+export const turnAngle=(bearing,heading)=>((bearing-heading+540)%360)-180;
+export function turnText(angle){
+ const a=Math.abs(angle),side=angle<0?'左':'右';
+ return a<=15?'正前方':a<=60?`前方偏${side}`:a<=120?`${side}手邊`:a<=165?`後方偏${side}`:'正後方';
+}
+// Close enough that the phone cannot tell you more: the stake on site decides.
+export const arrived=(distanceM,accuracyM)=>distanceM<=Math.max(3,Math.min(accuracyM,10));
