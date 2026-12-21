@@ -1837,13 +1837,12 @@ function makeSuggestChip(phrase,onclick){
  return b;
 }
 let drillingFactPick=null;
+// 要素：✗＝還沒寫到、✓＝已寫到；兩種都能點開詞庫（老闆 12-21：點開後一直滑著選，連選好幾句），再點一次收起。
 function renderNoteFacts(){
  const box=$('drillingNoteFacts');if(!box)return null;
- const list=drillFactChecklist({note:drillingForm.note,holes:drillingHoles});
- if(drillingFactPick&&list.items.find(i=>i.key===drillingFactPick)?.have!==false)drillingFactPick=null;
+ const list=drillFactChecklist({note:drillingForm.note,holes:drillingHoles,limit:80});
  box.replaceChildren(...list.items.map(({key,have})=>{
-  if(have){const t=text('span',key+' ✓');t.className='fact';return t;}
-  const b=text('button',key+' ✗');b.type='button';b.className='fact';b.setAttribute('aria-pressed',String(drillingFactPick===key));
+  const b=text('button',key+(have?' ✓':' ✗'));b.type='button';b.className='fact'+(have?' have':'');b.setAttribute('aria-pressed',String(drillingFactPick===key));
   b.addEventListener('pointerdown',e=>e.preventDefault());b.addEventListener('mousedown',e=>e.preventDefault());
   b.onclick=()=>{drillingFactPick=drillingFactPick===key?null:key;const note=$('drillingLayerNote');if(document.activeElement!==note)note.focus({preventScroll:true});renderNoteSuggest();};
   return b;}));
@@ -1855,10 +1854,14 @@ function renderNoteSuggest(){
  const list=renderNoteFacts();
  if(list&&drillingFactPick){
   if(modes)modes.hidden=true;
-  bar.replaceChildren(...list.options(drillingFactPick).map(phrase=>{const b=makeSuggestChip(phrase,()=>{drillingFactPick=null;acceptNoteSuggestion(phrase);});b.classList.add('work-hint');return b;}));
-  bar.scrollLeft=0;bar.hidden=!bar.children.length;
+  const key=drillingFactPick,close=makeSuggestChip(`收起${key}`,()=>{drillingFactPick=null;renderNoteSuggest();});close.classList.add('fact-close');
+  const keep=bar.classList.contains('fact-options')&&bar.dataset.fact===key?bar.scrollTop:0;
+  bar.classList.add('fact-options');bar.dataset.fact=key;
+  bar.replaceChildren(close,...list.options(key).map(phrase=>{const b=makeSuggestChip(phrase,()=>acceptNoteSuggestion(phrase));b.classList.add('work-hint');return b;}));
+  bar.scrollLeft=0;bar.scrollTop=keep;bar.hidden=false;
   return;
  }
+ bar.classList.remove('fact-options');delete bar.dataset.fact;
  if(isTypingFragment({note,caret,holes})){
   if(modes)modes.hidden=true;
   const items=suggestNotes({note,caret,holes});

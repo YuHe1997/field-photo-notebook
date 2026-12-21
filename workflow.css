@@ -1103,6 +1103,12 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .specimen-photo img { width: 100%; max-width: 420px; border-radius: 10px; margin-top: 10px; }
 .specimen-done { font-size: 1.15em; font-weight: 600; color: #1a4a3c; }
 .fact-checklist .fact.off { opacity: .45; border-style: dotted; }
+.fact-checklist button.fact.have { border-style: solid; border-color: #b8c7be; background: #eef4f0; color: #164c43; }
+.fact-checklist button.fact.have[aria-pressed="true"] { background: #cfe3d8; }
+/* 點開要素：詞庫換行排列、上下滑動，選了不收起，可連選（老闆 12-21）。 */
+#drillingNoteSuggest.fact-options { flex-wrap: wrap; overflow-x: hidden; overflow-y: auto; max-height: 42vh; overscroll-behavior-y: contain; }
+#drillingNoteSuggest.fact-options .drilling-chip { flex-shrink: 1; white-space: normal; }
+#drillingNoteSuggest .fact-close { font-weight: 700; }
 
 /* 拍照比色（試用）：沿用對話框的字級、配色；按鈕至少 48px。 */
 #munsellHeading { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
