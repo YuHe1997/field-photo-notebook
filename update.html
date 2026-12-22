@@ -54,9 +54,10 @@ async function build(worker){
  if(!worker)return null;
  return new Promise(resolve=>{const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();resolve(null);},700);channel.port1.onmessage=event=>{clearTimeout(timer);channel.port1.close();resolve(event.data?.cache||null);};try{worker.postMessage({type:'GET_BUILD'},[channel.port2]);}catch{clearTimeout(timer);channel.port1.close();resolve(null);}});
 }
-const minimumRelease=Math.max(113,Number(new URL(location.href).searchParams.get('release'))||113);
+const minimumRelease=Math.max(114,Number(new URL(location.href).searchParams.get('release'))||114);
 const modern=value=>/^field-photo-notebook-shell-v\d+(?:-[a-f0-9]{16})?$/.test(value||'')&&Number(value.match(/-v(\d+)(?:-|$)/)[1])>=minimumRelease;
-const appUrl=new URL('./',location.href).href;
+// A new address each time: Safari otherwise reopens last release's page from its memory.
+const appUrl=new URL('./?opened='+Date.now(),location.href).href;
 openApp.onclick=()=>location.replace(appUrl);
 async function runUpdate(){
  button.disabled=true;button.hidden=false;openApp.hidden=true;say('');
@@ -82,6 +83,8 @@ async function runUpdate(){
   const activationDeadline=Date.now()+15000;let version;
   while(Date.now()<activationDeadline){version=await build(navigator.serviceWorker.controller);if(modern(version))break;await delay(250);}
   if(!modern(version))throw Error('還沒確認切換完成。請不要清除網站資料，稍後再試一次。');
+  // Push the previous release's files out of the browser's own memory before the app opens.
+  try{const files=await (await caches.open(version)).keys();await Promise.all(files.filter(r=>/\.(js|css)$/.test(new URL(r.url).pathname)).map(async r=>(await fetch(r.url,{cache:'reload'})).arrayBuffer()));}catch{}
   order.forEach(key=>{steps[key].dataset.state='done';steps[key].querySelector('.mark').textContent='✓';});
   const release=version.match(/-v(\d+)(?:-|$)/)[1];
   say(`更新完成：Release ${release}。正在開啟 App…`);

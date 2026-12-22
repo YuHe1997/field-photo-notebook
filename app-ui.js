@@ -1,7 +1,7 @@
 // UI loader: runs the released app.js with the field-notebook UI edits applied in memory.
 // The service worker pins ./app.js to its released hash, so any drift fails loudly.
 const here=new URL('./',import.meta.url).href;
-let src=await (await fetch(new URL('./app.js',import.meta.url))).text();
+let src=await (await fetch(new URL('./app.js',import.meta.url),{cache:'no-cache'})).text();
 const edits=[
  ["document.querySelectorAll('[data-tab]').forEach(b=>{b.onclick=()=>tab(b.dataset.tab);","document.querySelectorAll('[data-tab]').forEach(b=>{b.onclick=()=>{tab(b.dataset.tab);if(b.dataset.tab!=='editor')window.scrollTo(0,0);};"],
  ["li.style.cssText='display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #eef1eb';","li.className='folder-row';"],
