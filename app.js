@@ -1514,7 +1514,7 @@ function renderDrillingSummary(){const hole=drillingHole();if(hole)$('drillingHo
 // 建議鑽探深度（老闆 12-22）：孔口海拔減目標海拔；還沒測海拔的孔用孔位 CSV 裡的保守值。
 function drillTargetText(d){
  if(d.cm===null)return '高度看起來不對，算不出建議深度。請檢查 GNSS 的數字和桿高。';
- return `建議鑽到 ${d.cm} cm（${d.surveyed?'依孔口海拔計算':'還沒填 GNSS 高度，先用保守值'}）`;
+ return d.surveyed?`要鑽 ${d.cm.toFixed(1)} cm（精確值，未進位）`:`建議鑽到 ${d.cm} cm（還沒填 GNSS 高度，先用保守值）`;
 }
 // ── 拍儀器螢幕（老闆 12-22：不要跳去別的相機，全部在 App 裡完成） ──
 // 照片只在這支手機的記憶體裡辨識，不儲存、不上傳；讀出的數字和照片並排，按「填入」才寫進這一孔。
@@ -1597,9 +1597,9 @@ function renderDrillTarget(){
  const place=gnssPlaceText(hole);
  result.textContent=(place?place+'\n':'')+(!typed?place?'高度還沒填。':'填好會自動換算海拔和建議深度。不想打字就按「拍儀器螢幕」，會自動讀出座標和高度。'
   :!read?'讀不出高度，請只留一個數字，例如 28.62。'
-  :`海拔 ${read.elevation.toFixed(2)} m${read.ellipsoidal?`（橢球高 ${read.value} − ${projectInfo(currentProject).geoidM}）`:'（已是海拔，不再換算）'}${d?'\n'+drillTargetText(d):''}`);
+  :`海拔 ${read.elevation.toFixed(3)} m${read.ellipsoidal?`（橢球高 ${read.value} − ${projectInfo(currentProject).geoidM}）`:'（已是海拔，不再換算）'}${d?'\n'+drillTargetText(d):''}`);
  if(!d)return;
- const left=d.cm===null?null:d.cm-holeDepth(hole);box.dataset.reached=String(left!==null&&left<=0);
+ const left=d.cm===null?null:Math.round((d.cm-holeDepth(hole))*10)/10;box.dataset.reached=String(left!==null&&left<=0);
  box.textContent=drillTargetText(d)+(left===null?'':left>0?`，還差 ${left} cm`:'，已達到')+(d.surveyed?'':'。在最上面填 GNSS 高度就會重算。');
 }
 function renderDrillingEditor(){
