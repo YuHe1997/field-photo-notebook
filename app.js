@@ -56,6 +56,7 @@ import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
 import {AREA_DATA} from './area-data.js';
 import {createAreaMatcher,areaReferenceText} from './area-reference.js';
 import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight,splitGnssScan,gnssPoint,isSurveyed,PLAN_FILTERS,holesOffPlan} from './drill-plan.js';
+import {readGnssScreen,warmOcr,closeOcr,storeOcrOffline} from './gnss-ocr.js';
 import {createDrillMap} from './drill-map.js';
 import {initAutoGrow} from './form-fit.js';
 let areaMatcher;try{areaMatcher=createAreaMatcher(AREA_DATA);}catch{areaMatcher=()=>({status:'unavailable',reason:'dataset-invalid',candidates:[],datasetVersion:AREA_DATA?.version});}
@@ -1186,7 +1187,7 @@ function buildDrillingUI(){
  const gnssSet=document.createElement('fieldset');gnssSet.append(text('legend','GNSS 打點'));form.append(gnssSet);
  const easting=field(gnssSet,'drillingEasting','東距 E'),northing=field(gnssSet,'drillingNorthing','北距 N');
  const gnss=field(gnssSet,'drillingGnss','高度（m）');gnss.parentElement.className='drilling-fact-field';gnss.inputMode='decimal';gnss.maxLength=400;gnss.autocomplete='off';gnss.placeholder='照儀器上的數字填';
- gnssSet.append(el('p','drillingGnssResult','','drill-target'));
+ gnssSet.append(button('drillingGnssScan','拍儀器螢幕',()=>openGnssScan()),el('p','drillingGnssStatus','','drilling-status'),el('p','drillingGnssResult','','drill-target'));gnssSet.querySelector('#drillingGnssStatus').setAttribute('role','status');
  for(const input of [easting,northing]){input.parentElement.className='drilling-fact-field';input.inputMode='decimal';input.maxLength=400;input.autocomplete='off';input.placeholder=input===easting?'6 位數':'7 位數';}
  const saveGnss=()=>{const read=readGnssHeight(gnss.value,projectInfo(currentProject).geoidM);editDrillingHole({easting:easting.value.trim().slice(0,60),northing:northing.value.trim().slice(0,60),gnss:gnss.value.trim().slice(0,60),elevation:read?String(read.elevation):''});renderDrillTarget();};
  // 一次掃進整個畫面：座標和高度各歸各欄；沒掃到的欄位保留原值，掃到但分不出高度就留給人填。
@@ -1195,6 +1196,16 @@ function buildDrillingUI(){
   if(scan){if(!scan[{drillingEasting:'easting',drillingNorthing:'northing',drillingGnss:'gnss'}[input.id]])input.value='';for(const [to,key] of [[easting,'easting'],[northing,'northing'],[gnss,'gnss']])if(scan[key])to.value=scan[key];}
   saveGnss();
  });
+ // 從照片複製的文字常是一行一個數字；單行欄位會吃掉換行、把數字黏在一起，所以自己讀剪貼簿。
+ fillGnss=(scan,done)=>{
+  const say=message=>{$('drillingGnssStatus').textContent=message;};
+  if(!scan)return false;
+  for(const [to,key] of [[easting,'easting'],[northing,'northing'],[gnss,'gnss']])if(scan[key])to.value=scan[key];
+  saveGnss();
+  const missing=[['easting','東距'],['northing','北距'],['gnss','高度']].filter(([key])=>!scan[key]).map(([,label])=>label);
+  say(missing.length?`${done}，但${missing.join('、')}沒有讀到，請自己填。`:`${done}，請和儀器螢幕核對。`);return true;
+ };
+ for(const input of [easting,northing,gnss])input.addEventListener('paste',e=>{if(fillGnss(splitGnssScan(e.clipboardData?.getData('text')),'已貼上'))e.preventDefault();});
  // 東距、北距填反：大小就看得出來。兩欄都填了才對調，只填一欄就搬會被接著填的數字蓋掉。
  for(const input of [easting,northing])input.addEventListener('change',()=>{
   const digits=input.value.normalize('NFKC').match(/\d+(?:\.\d+)?/g);if(digits?.length===1)input.value=digits[0];
@@ -1309,6 +1320,7 @@ function buildDrillingUI(){
 function hydrateDrillingUI(){
  if(drillingProject===currentProject){renderDrilling();return;}
  askDrillingPersistence();
+ setTimeout(()=>storeOcrOffline().catch(()=>{}),8000);
  drillingProject=currentProject;drillingHoles=[];drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';drillingExportChoice=new Map();drillingListKey='';loadPlan();
  const key=projectKey(DRILLING_FOLDER_KEY,currentProject),folder=readOptionalSetting(key)||'';$('drillingFolder').value=folder;$('drillingFolderPath').value=savedFolderPath(key,folder)||(folder?'已儲存的資料夾（請重新選擇）':'');
  renderDrilling();drillingSay('正在讀取本機鑽探紀錄…');
@@ -1471,6 +1483,7 @@ function saveLayerDraft(){
 function openDrillingHole(id,{scroll=true}={}){
  // 換孔前讓游標離開輸入框：還在焦點上的欄位不會被重填，會殘留上一孔的值（iPhone 點按鈕不會搶走焦點）。
  if(id!==drillingOpenId&&$('drillingForm')?.contains(document.activeElement))document.activeElement.blur();
+ if(id!==drillingOpenId)$('drillingGnssStatus').textContent='';
  drillingOpenId=id;try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_OPEN_KEY,currentProject),id);}catch{}
  const hole=drillingHole();drillingForm=readLayerDraft(id);if(drillingForm.index!==null&&drillingForm.index>=hole.layers.length)drillingForm.index=null;drillingSuggestMode='next';
  $('drillingBasics').open=!hole.layers.length;renderDrilling();$('drillingStatus').textContent='';if(scroll){tab('monitoring');$(hole.layers.length?'drillingLayerForm':'drillingEditor').scrollIntoView({block:'start'});}
@@ -1503,21 +1516,86 @@ function drillTargetText(d){
  if(d.cm===null)return '高度看起來不對，算不出建議深度。請檢查 GNSS 的數字和桿高。';
  return `建議鑽到 ${d.cm} cm（${d.surveyed?'依孔口海拔計算':'還沒填 GNSS 高度，先用保守值'}）`;
 }
+// ── 拍儀器螢幕（老闆 12-22：不要跳去別的相機，全部在 App 裡完成） ──
+// 照片只在這支手機的記憶體裡辨識，不儲存、不上傳；讀出的數字和照片並排，按「填入」才寫進這一孔。
+let fillGnss=null,gnssStream=null,gnssScanTurn=0;
+function buildGnssDialog(){
+ const el=(tag,id,content='',className='')=>{const e=text(tag,content);if(id)e.id=id;if(className)e.className=className;return e;},button=(id,label,act,className='')=>{const b=el('button',id,label,className);b.type='button';b.onclick=act;return b;};
+ const dialog=el('dialog','gnssDialog');dialog.setAttribute('aria-labelledby','gnssHeading');
+ const top=el('div','','','dialog-heading');top.append(el('h3','gnssHeading','拍儀器螢幕'),button('gnssClose','關閉',()=>dialog.close()));
+ const video=el('video','gnssVideo');video.muted=true;video.autoplay=true;video.playsInline=true;video.setAttribute('playsinline','');
+ const frame=el('div','gnssFrame','','gnss-frame');frame.append(video,el('div','gnssGuide','','gnss-guide'));
+ const note=el('p','gnssNote','','gnss-note');note.setAttribute('role','status');
+ const file=el('input','gnssFile','','drilling-file-input');file.type='file';file.accept='image/*';file.tabIndex=-1;file.setAttribute('aria-hidden','true');file.onchange=()=>{const chosen=file.files[0];file.value='';if(chosen)scanGnssFile(chosen);};
+ const actions=el('div','','','gnss-actions');actions.append(button('gnssShutter','拍照辨識',shootGnss,'soil-primary'),button('gnssFill','填入',()=>{},'soil-primary'),button('gnssRetake','重拍',startGnssCamera),button('gnssPick','選照片',()=>file.click()));
+ dialog.append(top,frame,el('div','gnssShot','','gnss-shot'),el('div','gnssValues','','gnss-values'),note,actions,file);
+ dialog.addEventListener('close',()=>{gnssScanTurn++;stopGnssCamera();$('gnssShot').replaceChildren();closeOcr();});
+ document.body.append(dialog);return dialog;
+}
+function openGnssScan(){if(!drillingHole())return;const dialog=$('gnssDialog')||buildGnssDialog();if(!dialog.open)dialog.showModal();warmOcr();startGnssCamera();}
+function stopGnssCamera(){gnssStream?.getTracks().forEach(t=>t.stop());gnssStream=null;const video=$('gnssVideo');if(video)video.srcObject=null;}
+// 三個畫面：live 對準、work 辨識中、done 看結果。
+function gnssView(view,note){
+ $('gnssFrame').hidden=view!=='live';$('gnssShot').hidden=view==='live';$('gnssValues').hidden=view!=='done';
+ $('gnssShutter').hidden=view!=='live';$('gnssFill').hidden=view!=='done';$('gnssRetake').hidden=view!=='done';$('gnssPick').hidden=view==='work';$('gnssNote').textContent=note;
+}
+async function startGnssCamera(){
+ stopGnssCamera();const turn=++gnssScanTurn,video=$('gnssVideo'),shutter=$('gnssShutter');gnssView('live','正在啟動鏡頭…');shutter.disabled=true;
+ try{
+  if(!isSecureContext||!navigator.mediaDevices?.getUserMedia)throw Error('unsupported');
+  const next=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}},audio:false});
+  if(turn!==gnssScanTurn){next.getTracks().forEach(t=>t.stop());return;}
+  gnssStream=next;video.srcObject=next;await video.play();if(turn!==gnssScanTurn)return;
+  shutter.disabled=false;$('gnssNote').textContent='把座標和高度那幾行放進框裡，盡量填滿、拿正、避開反光。';
+ }catch{if(turn!==gnssScanTurn)return;stopGnssCamera();gnssView('live','鏡頭打不開。請允許這個網站使用相機，或按「選照片」。');}
+}
+// The part of the frame inside the guide, at the camera's own resolution (the video fills its box, so its edges are cut off).
+function shootGnss(){
+ const video=$('gnssVideo');if(!video.videoWidth)return;
+ const v=video.getBoundingClientRect(),g=$('gnssGuide').getBoundingClientRect(),k=Math.max(v.width/video.videoWidth,v.height/video.videoHeight);
+ const left=(video.videoWidth-v.width/k)/2+(g.left-v.left)/k,topY=(video.videoHeight-v.height/k)/2+(g.top-v.top)/k,shot=document.createElement('canvas');
+ shot.width=Math.round(g.width/k);shot.height=Math.round(g.height/k);shot.getContext('2d').drawImage(video,left,topY,shot.width,shot.height,0,0,shot.width,shot.height);
+ readGnssShot(shot);
+}
+async function scanGnssFile(file){
+ stopGnssCamera();const turn=++gnssScanTurn;gnssView('work','讀取照片中…');let url=null;
+ try{
+  const blob=!await canDecode(file)&&await isHeif(file)?(await heifToJpeg(file)).blob:file;url=URL.createObjectURL(blob);
+  const image=new Image();image.src=url;await image.decode();if(turn===gnssScanTurn)readGnssShot(soilCanvas(image,image.naturalWidth,image.naturalHeight));
+ }catch{if(turn===gnssScanTurn)gnssView('done','這張照片讀不出來，請重拍或換一張。'),$('gnssValues').replaceChildren(),$('gnssFill').hidden=true;}
+ finally{if(url)URL.revokeObjectURL(url);}
+}
+async function readGnssShot(shot){
+ stopGnssCamera();const turn=++gnssScanTurn;shot.className='';$('gnssShot').replaceChildren(shot);gnssView('work','辨識中，第一次要等幾秒…');
+ let scan=null,failed=false;try{scan=await readGnssScreen(shot);}catch{failed=true;}
+ if(turn!==gnssScanTurn)return;
+ const usable=scan&&(scan.easting||scan.northing||scan.gnss);
+ gnssView('done',failed?'辨識程式還沒下載好。請在有訊號的地方開一次，之後沒訊號也能用。':usable?'請把數字和上面的照片逐一核對，正確才按「填入」。':'沒有讀到座標。請靠近一點、拿正、避開反光再拍一次。');
+ $('gnssFill').hidden=!usable;$('gnssValues').replaceChildren();if(!usable)return;
+ for(const [key,label] of [['easting','東距 E'],['northing','北距 N'],['gnss','高度']]){
+  const row=text('p',''),remark=scan.unsure.includes(key)?'兩次讀的不一樣，請自己填':!scan[key]?'沒讀到，請自己填':scan.single.includes(key)?'不太確定，請特別核對':'';
+  row.append(text('span',label),text('strong',scan[key]||'—'));if(remark)row.append(text('em',remark));$('gnssValues').append(row);
+ }
+ const place=gnssPlaceText({...drillingHole(),easting:scan.easting,northing:scan.northing});if(place&&gnssPoint(scan))$('gnssValues').append(text('p',place.replace('座標已記下，','')));
+ $('gnssFill').onclick=()=>{fillGnss(scan,'已填入');$('gnssDialog').close();};
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&gnssStream){gnssScanTurn++;stopGnssCamera();gnssView('live','鏡頭已停止。');$('gnssShutter').hidden=true;$('gnssRetake').hidden=false;}});
 // 打點座標對照匯入的孔位：離哪個預定孔最近，不是這一孔就提醒（老闆 12-22）。
+const PLAN_FAR_M=5;
 function gnssPlaceText(hole){
  if(!hole.easting&&!hole.northing)return '';
  const at=gnssPoint(hole);if(!at)return '座標還不完整：東距是 6 位數、北距是 7 位數（TWD97，公尺）。';
  const near=drillPlan&&nearestPoint(drillPlan.points,at),mine=drillPlan?.points.find(p=>holeKey(p.no)===holeKey(hole.holeNo));
  if(!near)return '座標已記下。';
  const far=p=>`${distanceTo(at,p).toFixed(1)} 公尺`;
- return !mine?`座標已記下，最近的預定孔是 ${near.no}（${far(near)}）。`:near.no===mine.no?`座標已記下，離 ${mine.no} 預定孔位 ${far(mine)}。`:`請確認孔號或座標：這個點離 ${near.no} 最近（${far(near)}），離 ${mine.no} 有 ${far(mine)}。`;
+ return !mine?`座標已記下，最近的預定孔是 ${near.no}（${far(near)}）。`:near.no===mine.no?distanceTo(at,mine)>PLAN_FAR_M?`請核對座標：離 ${mine.no} 預定孔位有 ${far(mine)}，可能讀錯或填錯數字。`:`座標已記下，離 ${mine.no} 預定孔位 ${far(mine)}。`:`請確認孔號或座標：這個點離 ${near.no} 最近（${far(near)}），離 ${mine.no} 有 ${far(mine)}。`;
 }
 function renderDrillTarget(){
  const hole=drillingHole(),box=$('drillingTarget');if(!hole)return;
  const result=$('drillingGnssResult'),typed=hole.gnss||hole.elevation,read=readGnssHeight(typed,projectInfo(currentProject).geoidM);
  const key=holeKey(hole.holeNo),d=key?drillDepth(drillPlan?.points.find(p=>holeKey(p.no)===key),hole.elevation):null;box.hidden=!d;
  const place=gnssPlaceText(hole);
- result.textContent=(place?place+'\n':'')+(!typed?place?'高度還沒填。':'填好會自動換算海拔和建議深度。iPhone 可以點一下欄位，選「掃描文字」對著儀器螢幕讀數字，座標和高度會自動分到各欄；讀完請核對。'
+ result.textContent=(place?place+'\n':'')+(!typed?place?'高度還沒填。':'填好會自動換算海拔和建議深度。不想打字就按「拍儀器螢幕」，會自動讀出座標和高度。'
   :!read?'讀不出高度，請只留一個數字，例如 28.62。'
   :`海拔 ${read.elevation.toFixed(2)} m${read.ellipsoidal?`（橢球高 ${read.value} − ${projectInfo(currentProject).geoidM}）`:'（已是海拔，不再換算）'}${d?'\n'+drillTargetText(d):''}`);
  if(!d)return;
