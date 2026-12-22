@@ -1164,6 +1164,12 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .plan-legend i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #675e4d; background: #fffdf8; }
 .plan-legend [data-state="drilling"] i { background: #f2b134; border-color: #5e3b06; }
 .plan-legend [data-state="done"] i { background: #1a4a3c; border-color: #1a4a3c; }
+.plan-legend [data-state="missing"] i { width: 10px; height: 10px; background: #d3261a; border-color: #d3261a; }
+.plan-filters { margin: 0 0 10px; }
+.plan-filters .drilling-chip[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.plan-filter-list { margin: 10px 0; }
+.plan-filter-list p { margin: 0 0 6px; font-size: 15px; }
+.plan-filter-list .drilling-chips { max-height: 190px; overflow-y: auto; }
 .plan-frame { position: relative; margin: 0 0 10px; }
 #planMap { display: block; width: 100%; height: min(100vw, 62vh); min-height: 260px; max-height: 620px; border: 1px solid var(--line); border-radius: var(--radius); background: #f8f3e8; touch-action: pan-y; }
 .plan-north { position: absolute; left: 10px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 253, 248, .88); font-size: 13px; font-weight: 700; pointer-events: none; }

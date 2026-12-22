@@ -102,6 +102,17 @@ export function planStatus(points,holes){
  return points.map(p=>{const hole=byKey.get(holeKey(p.no))??null;return {...p,hole,state:hole?hole.status:'todo'};});
 }
 export const planCounts=points=>({total:points.length,done:points.filter(p=>p.state==='done').length,drilling:points.filter(p=>p.state==='drilling').length,todo:points.filter(p=>p.state==='todo').length});
+// 打點 is finished when the hole record has both coordinates and a height, or the imported plan already carries a surveyed elevation.
+export const isSurveyed=(hole,point)=>!!(hole&&gnssPoint(hole)&&hole.elevation)||Number.isFinite(point?.elevation);
+export const PLAN_FILTERS={
+ all:()=>true,
+ missing:p=>!!p.hole&&!isSurveyed(p.hole,p),
+ day:(p,day)=>p.hole?.workDay===day,
+ surveyed:p=>isSurveyed(p.hole,p),
+ todo:p=>p.state==='todo'
+};
+// Hole records whose number is not on the plan: the map cannot show them, so a list has to.
+export function holesOffPlan(points,holes){const known=new Set(points.map(p=>holeKey(p.no)));return holes.filter(h=>!known.has(holeKey(h.holeNo)));}
 // An exact number wins; otherwise digits alone find the hole when only one ends in that number (12 → A012).
 export function findPoint(points,query){
  const key=holeKey(query);if(!key)return null;

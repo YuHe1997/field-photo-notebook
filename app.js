@@ -55,7 +55,7 @@ import {isHeif,heifToJpeg,jpegName,canDecode,describeFormat} from './heic.js';
 import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
 import {AREA_DATA} from './area-data.js';
 import {createAreaMatcher,areaReferenceText} from './area-reference.js';
-import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight,splitGnssScan,gnssPoint} from './drill-plan.js';
+import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight,splitGnssScan,gnssPoint,isSurveyed,PLAN_FILTERS,holesOffPlan} from './drill-plan.js';
 import {createDrillMap} from './drill-map.js';
 import {initAutoGrow} from './form-fit.js';
 let areaMatcher;try{areaMatcher=createAreaMatcher(AREA_DATA);}catch{areaMatcher=()=>({status:'unavailable',reason:'dataset-invalid',candidates:[],datasetVersion:AREA_DATA?.version});}
@@ -1338,13 +1338,15 @@ function editDrillingHole(patch){
 }
 // ── 孔位圖：匯入的預定孔位，只存在這支手機；狀態由孔號對到本機的鑽探孔 ──
 const DRILLING_PLAN_KEY='field-drilling-plan';
-let drillPlan=null,drillMap=null,planSelected=null,planMe=null,planWatch=null,planHeading=null,planHeadingAt=0,planGoal=null,planCompass=false;
+let drillPlan=null,drillMap=null,planSelected=null,planMe=null,planWatch=null,planHeading=null,planHeadingAt=0,planGoal=null,planCompass=false,planFilter='all';
 const PLAN_STATES={todo:'未鑽',drilling:'鑽探中',done:'完成'};
 function buildPlanCard(box,{el,button}){
  const file=el('input','planFile','','drilling-file-input');file.type='file';file.accept='.csv,.txt,text/csv,text/comma-separated-values,text/plain,application/vnd.ms-excel';file.tabIndex=-1;file.setAttribute('aria-hidden','true');
  file.onchange=async()=>{const chosen=file.files[0];file.value='';if(chosen)await importPlan(chosen);};
  const body=el('div','planBody');body.hidden=true;
  const legend=el('p','planLegend','','plan-legend');for(const state of Object.keys(PLAN_STATES)){const item=el('span');item.dataset.state=state;item.append(el('i'),el('span','plan-'+state));legend.append(item);}
+ const lack=el('span');lack.dataset.state='missing';lack.append(el('i'),el('span','','缺打點'));legend.append(lack);
+ const filters=el('div','planFilters','','drilling-chips plan-filters');filters.setAttribute('role','group');filters.setAttribute('aria-label','篩選顯示的孔');
  const frame=el('div','','','plan-frame'),canvas=el('canvas','planMap');canvas.setAttribute('role','img');
  const zoom=el('div','','','plan-zoom');for(const [label,name,act] of [['＋','放大',()=>drillMap.zoomBy(2)],['－','縮小',()=>drillMap.zoomBy(.5)],['全','看全部孔位',()=>drillMap.fit()]]){const b=button('',label,act);b.setAttribute('aria-label',name);zoom.append(b);}
  frame.append(canvas,el('span','','北 ↑','plan-north'),zoom);
@@ -1355,18 +1357,35 @@ function buildPlanCard(box,{el,button}){
  const guide=el('div','planGuide','','plan-guide');guide.hidden=true;guide.setAttribute('role','status');
  const arrow=el('div','planArrow','','plan-arrow');arrow.setAttribute('aria-hidden','true');arrow.innerHTML='<svg viewBox="0 0 100 100"><path class="plan-arrow-head" d="M50 6 L84 84 L50 66 L16 84 Z"/><g class="plan-arrow-here"><circle cx="50" cy="50" r="42"/><path d="M30 52 L45 66 L71 36"/></g></svg>';
  const words=el('div','','','plan-guide-text');words.append(el('strong','planGuideTitle'),el('p','planGuideTurn'),el('p','planGuideNote'));guide.append(arrow,words);
- body.append(legend,frame,button('planLocate','顯示我的位置和方向',togglePlanLocation),guide,el('p','planHere','','plan-here'),pick,find);
+ body.append(filters,legend,frame,el('div','planFilterList','','plan-filter-list'),button('planLocate','顯示我的位置和方向',togglePlanLocation),guide,el('p','planHere','','plan-here'),pick,find);
  box.append(el('p','planIntro','匯入孔位 CSV（孔號和 TWD97 座標），就能在圖上看到每一孔的位置和進度。','export-note'),body,el('p','planStatus','','drilling-status'),button('planImport','匯入孔位 CSV',()=>file.click()),file,el('p','planNote','','export-note'));
  box.querySelector('#planStatus').setAttribute('role','status');
  drillMap=createDrillMap(canvas,{onPick:no=>pickPlanPoint(no)});
 }
-function loadPlan(){stopPlanLocation();drillPlan=readPlan(readOptionalSetting(projectKey(DRILLING_PLAN_KEY,currentProject)));planSelected=null;$('planStatus').textContent='';$('planQuery').value='';drillMap.select(null);drillMap.setPoints(drillPlan?planStatus(drillPlan.points,[]):[],{fit:true});}
+function loadPlan(){stopPlanLocation();drillPlan=readPlan(readOptionalSetting(projectKey(DRILLING_PLAN_KEY,currentProject)));planSelected=null;planFilter='all';$('planStatus').textContent='';$('planQuery').value='';drillMap.select(null);drillMap.setPoints(drillPlan?planStatus(drillPlan.points,[]):[],{fit:true});}
 async function importPlan(file){
  try{
   const points=parsePlan(await file.text()),plan={name:file.name,importedAt:Date.now(),points},before=drillPlan?.points.length;
   const storage=safeGetLocalStorage();if(!storage)throw Error('這個瀏覽器不能儲存孔位');storage.setItem(projectKey(DRILLING_PLAN_KEY,currentProject),storePlan(plan));
   loadPlan();renderPlan();$('planStatus').textContent=`已匯入 ${points.length} 孔（${points[0].no}～${points.at(-1).no}）${before?`，取代原本的 ${before} 孔；已寫的鑽探紀錄不受影響`:''}`;
  }catch(error){$('planStatus').textContent='未匯入：'+error.message+(drillPlan?'。原本的孔位還在':'');}
+}
+// 篩選孔位（老闆 12-22）：先開孔後補打點時，看得出哪些還沒打。沒選到的孔縮成淡點，保留相對位置。
+function renderPlanFilters(points){
+ const off=holesOffPlan(points,drillingHoles),offBy={all:[],todo:[],missing:off.filter(h=>!isSurveyed(h)),surveyed:off.filter(h=>isSurveyed(h)),day:off.filter(h=>h.workDay===activeDay)};
+ const [,month,date]=activeDay.split('-'),labels={all:'全部',missing:'缺打點',day:`${Number(month)}/${Number(date)} 的孔`,surveyed:'已打點',todo:'未鑽'},pick=key=>points.filter(p=>PLAN_FILTERS[key](p,activeDay));
+ const shown=pick(planFilter),key=JSON.stringify([planFilter,activeDay,drillPlan.importedAt,Object.keys(labels).map(k=>pick(k).length),shown.map(p=>[p.no,isSurveyed(p.hole,p)]),(offBy[planFilter]).map(h=>[h.id,h.holeNo,isSurveyed(h)])]);
+ // 定位時每秒重畫：內容沒變就不換按鈕，免得正按下去就被換掉。
+ if($('planFilters').dataset.key===key)return shown;$('planFilters').dataset.key=key;
+ $('planFilters').replaceChildren(...Object.entries(labels).map(([key,label])=>chipButton(`${label} ${pick(key).length+offBy[key].length}`,planFilter===key,()=>{planFilter=key;planSelected=null;drillMap.select(null);drillMap.fit();renderPlan();})));
+ const list=$('planFilterList'),listed=planFilter==='missing'||planFilter==='day';list.hidden=!listed;
+ if(listed){
+  const mark=done=>planFilter==='day'?done?' ✓':' 缺打點':'';
+  const chips=[...shown.map(p=>chipButton(p.no+mark(isSurveyed(p.hole,p)),false,()=>pickPlanPoint(p.no,true))),...offBy[planFilter].map(h=>chipButton(`${holeName(h)}（不在圖上）${mark(isSurveyed(h))}`,false,()=>openDrillingHole(h.id)))];
+  const row=text('div','');row.className='drilling-chips';row.append(...chips);
+  list.replaceChildren(text('p',chips.length?planFilter==='missing'?'已開孔但座標或高度還沒填齊，點孔號可以找到它：':'點孔號可以找到它：':planFilter==='missing'?'開過的孔都打點了。':'這個工作日還沒有孔。'),row);
+ }
+ return shown;
 }
 function renderPlan(){
  const on=!!drillPlan;$('planBody').hidden=!on;$('planIntro').hidden=on;$('planImport').textContent=on?'換一份孔位 CSV':'匯入孔位 CSV';
@@ -1375,17 +1394,18 @@ function renderPlan(){
  const points=planStatus(drillPlan.points,drillingHoles),counts=planCounts(points);
  for(const [state,label] of Object.entries(PLAN_STATES))$('plan-'+state).textContent=`${label} ${counts[state]}`;
  $('planMap').setAttribute('aria-label',`孔位圖，共 ${counts.total} 孔，完成 ${counts.done}，鑽探中 ${counts.drilling}，未鑽 ${counts.todo}`);
- drillMap.setPoints(points);drillMap.setPosition(planMe);
+ const shown=renderPlanFilters(points);
+ drillMap.setPoints(points.map(p=>({...p,dim:!shown.includes(p),missing:PLAN_FILTERS.missing(p)})));drillMap.setPosition(planMe);
  const here=$('planHere');here.hidden=!planMe;
  if(planMe){const near=nearestPoint(points,planMe),todo=nearestPoint(points.filter(p=>p.state==='todo'),planMe),say=p=>`${p.no}，${directionTo(planMe,p)}方 ${Math.round(distanceTo(planMe,p))} 公尺`;
   here.textContent=`最近的孔：${say(near)}${todo&&todo.no!==near.no?`\n最近的未鑽孔：${say(todo)}`:''}\n手機定位誤差約 ±${Math.round(planMe.accuracyM)} 公尺，只能帶你走到附近，孔位仍以現場放樣為準。`;}
- planGoal=planMe?points.find(p=>p.no===planSelected)??nearestPoint(points.filter(p=>p.state==='todo'),planMe):null;drillMap.setTarget(planGoal?.no??null);renderPlanGuide();
+ planGoal=planMe?points.find(p=>p.no===planSelected)??nearestPoint(planFilter==='all'?points.filter(p=>p.state==='todo'):shown,planMe):null;drillMap.setTarget(planGoal?.no??null);renderPlanGuide();
  const box=$('planPick'),point=points.find(p=>p.no===planSelected);
  if(!point){box.replaceChildren(text('p','點圖上的孔，可以看孔號、座標和進度。'));return;}
  const depth=drillDepth(point,point.hole?.elevation);
  const go=text('button',point.hole?'打開這孔的紀錄':`開 ${point.no} 的鑽探紀錄`);go.type='button';go.id='planOpen';
  go.onclick=()=>{if(point.hole)openDrillingHole(point.hole.id);else runDrilling(()=>openNewHole(point.no));};
- box.replaceChildren(text('strong',`${point.no} · ${PLAN_STATES[point.state]}`),...depth?[text('p',drillTargetText(depth))]:[],text('p',`東距 ${point.x.toFixed(2)}　北距 ${point.y.toFixed(2)}（TWD97）`),...planMe?[text('p',`從你的位置往${directionTo(planMe,point)}方 ${Math.round(distanceTo(planMe,point))} 公尺`)]:[],go);
+ box.replaceChildren(text('strong',`${point.no} · ${PLAN_STATES[point.state]}${point.hole?isSurveyed(point.hole,point)?' · 已打點':' · 缺打點':''}`),...depth?[text('p',drillTargetText(depth))]:[],text('p',`東距 ${point.x.toFixed(2)}　北距 ${point.y.toFixed(2)}（TWD97）`),...planMe?[text('p',`從你的位置往${directionTo(planMe,point)}方 ${Math.round(distanceTo(planMe,point))} 公尺`)]:[],go);
 }
 // The arrow turns with the phone when there is a compass; without one it is drawn on the north-up map's terms.
 function renderPlanGuide(){
@@ -1393,7 +1413,7 @@ function renderPlanGuide(){
  const d=distanceTo(planMe,planGoal),bearing=bearingTo(planMe,planGoal),fresh=planHeading!==null&&Date.now()-planHeadingAt<3000,here=arrived(d,planMe.accuracyM);
  box.dataset.arrived=String(here);box.dataset.compass=String(fresh);
  $('planArrow').style.transform=`rotate(${fresh?turnAngle(bearing,planHeading):bearing}deg)`;
- $('planGuideTitle').textContent=`${planGoal.no}${planSelected?'':'（最近的未鑽孔）'}　${Math.round(d)} 公尺`;
+ $('planGuideTitle').textContent=`${planGoal.no}${planSelected?'':`（最近的${{all:'未鑽孔',missing:'缺打點孔',day:'這天的孔',surveyed:'已打點孔',todo:'未鑽孔'}[planFilter]}）`}　${Math.round(d)} 公尺`;
  $('planGuideTurn').textContent=here?'已到附近，請找現場樁位':fresh?turnText(turnAngle(bearing,planHeading)):`往${directionTo(planMe,planGoal)}方`;
  $('planGuideNote').textContent=here?`手機定位誤差約 ±${Math.round(planMe.accuracyM)} 公尺，再近就分不出來`:fresh?'手機平拿、上緣朝前，箭頭指向孔':planCompass?'指北針暫時沒有讀數，箭頭以地圖上方為北':'這支手機沒有指北針讀數，箭頭以地圖上方為北';
 }

@@ -23,7 +23,9 @@ export function createDrillMap(canvas,{onPick}){
   const s=scale(),r=Math.min(10,Math.max(3.5,3.5*Math.sqrt(zoom))),labels=points.length<2||spacing*s>=36;
   g.textAlign='center';g.textBaseline='top';g.font='600 12px system-ui, sans-serif';
   for(const p of points){const [x,y]=toScreen(p);if(x<-40||y<-40||x>w+40||y>h+40)continue;
+   if(p.dim&&p.no!==selected){g.beginPath();g.arc(x,y,2,0,7);g.fillStyle='#cfc7b6';g.fill();continue;}
    const [fill,line]=LOOK[p.state];g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=fill;g.fill();g.lineWidth=1.5;g.strokeStyle=line;g.stroke();
+   if(p.missing){g.beginPath();g.arc(x+r*.8,y-r*.8,Math.max(3.5,r*.5),0,7);g.fillStyle='#d3261a';g.fill();g.lineWidth=1.5;g.strokeStyle='#fffdf8';g.stroke();}
    if(labels){g.fillStyle='#231f18';g.fillText(p.no,x,y+r+(p.no===selected?9:3));}}
   const goal=me&&points.find(p=>p.no===target);
   if(goal){const [x,y]=toScreen(me),[tx,ty]=toScreen(goal);g.setLineDash([7,6]);g.lineWidth=2.5;g.strokeStyle='#1e62d0';g.beginPath();g.moveTo(x,y);g.lineTo(tx,ty);g.stroke();g.setLineDash([]);}
@@ -52,7 +54,7 @@ export function createDrillMap(canvas,{onPick}){
  });
  canvas.addEventListener('pointerup',e=>{
   const at=pointers.get(e.pointerId);pointers.delete(e.pointerId);pinch=null;if(!at||moved||pointers.size)return;
-  const ground=toGround(...at),hit=points.reduce((best,p)=>!best||distanceTo(ground,p)<distanceTo(ground,best)?p:best,null);
+  const ground=toGround(...at),hit=points.filter(p=>!p.dim).reduce((best,p)=>!best||distanceTo(ground,p)<distanceTo(ground,best)?p:best,null);
   if(hit&&distanceTo(ground,hit)*scale()<=TAP_RADIUS)onPick(hit.no);
  });
  canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);pinch=null;});
