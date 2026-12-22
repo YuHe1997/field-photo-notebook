@@ -1,4 +1,4 @@
-import {workDayOf,validDay,validateGroup,validCrop,normalizeCrop,rotateCrop} from './core.js';
+import {workDayOf,validDay,validateGroup,validCrop,normalizeCrop,rotateCrop,planDayMove} from './core.js';
 import {compareGroups} from './ordering.js';
 import {PROJECTS,DEFAULT_PROJECT,projectOf,readCounters,mergeProjectCounters,countersForRecords} from './projects.js';
 let connection;
@@ -12,6 +12,20 @@ const countersFor=(records,projectId=DEFAULT_PROJECT)=>countersForRecords(localS
 // Additive metadata only: no DB version change, original Blob/title/notes edits or renumbering.
 export const ensurePhotoIdentities=()=>transaction(['photos'],tx=>{const store=tx.objectStore('photos'),r=store.getAll();r.onsuccess=checked(tx,()=>{const records=r.result.sort((a,b)=>(a.buttonPressedAt??a.capturedAt??a.importedAt??0)-(b.buttonPressedAt??b.capturedAt??b.importedAt??0)||a.id.localeCompare(b.id)),counters=Object.fromEntries(PROJECTS.map(p=>[p.id,countersFor(records,p.id)]));for(const p of records){const workDay=workDayOf(p),counts=counters[projectOf(p)];let photoNumber=p.photoNumber;if(!Number.isSafeInteger(photoNumber)||photoNumber<1)photoNumber=counts[workDay]=(counts[workDay]||0)+1;if(p.workDay!==workDay||p.photoNumber!==photoNumber)store.put({...p,workDay,photoNumber});}for(const p of PROJECTS)mergeCounters(counters[p.id],p.id);});});
 export const savePhoto=(photo,blob)=>transaction(['photos','assets'],tx=>{const store=tx.objectStore('photos'),r=store.getAll();r.onsuccess=checked(tx,()=>{const projectId=projectOf(photo),counters=countersFor(r.result,projectId),workDay=workDayOf(photo),photoNumber=(counters[workDay]||0)+1;mergeCounters({...counters,[workDay]:photoNumber},projectId);store.add({...photo,projectId,workDay,photoNumber});tx.objectStore('assets').add({id:photo.id,original:blob});});});
+// 照片改工作日：同一個交易內讀照片、紀錄集與目前編號，寫回新的 workDay／photoNumber。回傳搬了幾張。
+export async function movePhotosToDay(ids,day,projectId=DEFAULT_PROJECT){
+ let moved=0;
+ await transaction(['photos','groups'],tx=>{
+  const store=tx.objectStore('photos'),pr=store.getAll(),gr=tx.objectStore('groups').getAll();
+  gr.onsuccess=checked(tx,()=>{
+   const mine=pr.result.filter(p=>projectOf(p)===projectId);
+   const plan=planDayMove({photos:mine,groups:gr.result.filter(g=>projectOf(g)===projectId),ids,day,counters:countersFor(mine,projectId)});
+   for(const p of plan.updates)store.put(p);
+   mergeCounters(plan.counters,projectId);moved=plan.updates.length;
+  });
+ });
+ return moved;
+}
 const groupInDay=(g,day,photos)=>g.workDay===day||g.photoIds.some(id=>photos.some(p=>p.id===id&&workDayOf(p)===day));
 // Content saves read the current rank in the same transaction. Legacy mixed-day
 // groups remain editable; no splitting, schema upgrade or original-byte writes.

@@ -40,6 +40,18 @@ export function monitoringInsertionIndex(records,day){
  return records.length;
 }
 export function workDayOf(p){return validDay(p.workDay)?p.workDay:localDay(p.buttonPressedAt??p.capturedAt??p.importedAt??p.createdAt??Date.now());}
+// 照片改工作日（老闆 12-22：忘了開始新一天就拍）：只改 workDay 和編號，拍照時間、原圖不動。
+// 編號接在目標日現有的最大號後面，依按快門先後排；已在紀錄集裡的照片不能單獨搬（紀錄集要同一天）。
+export function planDayMove({photos,groups=[],ids,day,counters={}}){
+ if(!validDay(day))throw Error('日期請使用有效 YYYY-MM-DD');
+ const want=new Set(ids),byId=new Map(photos.map(p=>[p.id,p]));
+ for(const id of want)if(!byId.has(id))throw Error('照片已不存在，請重新整理');
+ if(groups.some(g=>g.photoIds.some(id=>want.has(id))))throw Error('已有記事的照片請先移出紀錄集再改工作日');
+ const at=p=>p.buttonPressedAt??p.capturedAt??p.importedAt??0;
+ const moving=[...want].map(id=>byId.get(id)).filter(p=>workDayOf(p)!==day).sort((a,b)=>at(a)-at(b)||a.id.localeCompare(b.id));
+ let n=counters[day]||0;const updates=moving.map(p=>({...p,workDay:day,photoNumber:++n}));
+ return {updates,counters:updates.length?{...counters,[day]:n}:{...counters}};
+}
 export function numberedPhoto(p){return `照片 ${String(p.photoNumber??'?').padStart(2,'0')}`;}
 export function numberedGroup(ids,photos){return '照片 '+ids.map(id=>String(photos.find(p=>p.id===id)?.photoNumber??'?').padStart(2,'0')).join('、');}
 // Which edge of the phone points at the sky (0 top, 90 right, 180 bottom, 270 left), from the gravity direction.
