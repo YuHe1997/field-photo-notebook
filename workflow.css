@@ -1218,3 +1218,17 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .drilling-preset-notes:empty { display: none; }
 .drilling-preset-notes .drilling-chip { padding: 8px 12px !important; border-radius: 12px !important; font-weight: 500; line-height: 1.4; }
 .drilling-preset-title { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--brand, #1a4a3c); }
+
+/* 分層表單：備註自動長高到看得到全文，其他按鈕縮小讓出空間（老闆 12-22）。 */
+#drillingLayerForm .drilling-chip-group { margin-bottom: 6px; }
+#drillingLayerForm .drilling-chip-title, #drillingLayerForm .drilling-preset-title { margin-bottom: 2px; font-size: 13px; }
+#drillingLayerForm .drilling-chips { gap: 5px; }
+#drillingLayerForm .drilling-chips .drilling-chip { min-height: 34px !important; padding: 3px 7px !important; gap: 4px; font-size: 14px; }
+#drillingLayerForm #drillingPresetNotes .drilling-chip { padding: 8px 12px !important; }
+#drillingLayerForm .drilling-swatch { width: 14px; height: 14px; }
+#drillingLayerForm .drilling-copy-row { margin-bottom: 6px; }
+#drillingLayerForm .drilling-copy-row button { min-height: 36px; font-size: 14px; }
+#drillingLayerForm .fact-checklist { gap: 5px; }
+#drillingLayerForm .fact-checklist .fact { min-height: 30px; padding: 2px 8px; font-size: 13px; }
+#drillingLayerForm #drillingMorePhrases { margin-bottom: 6px; }
+#drillingLayerForm #drillingMorePhrases summary { padding: 6px 0; font-size: 14px; }

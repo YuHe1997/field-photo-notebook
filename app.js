@@ -57,6 +57,7 @@ import {AREA_DATA} from './area-data.js';
 import {createAreaMatcher,areaReferenceText} from './area-reference.js';
 import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived} from './drill-plan.js';
 import {createDrillMap} from './drill-map.js';
+import {initAutoGrow} from './form-fit.js';
 let areaMatcher;try{areaMatcher=createAreaMatcher(AREA_DATA);}catch{areaMatcher=()=>({status:'unavailable',reason:'dataset-invalid',candidates:[],datasetVersion:AREA_DATA?.version});}
 const areaReference=p=>{if(!projectInfo(projectOf(p)).areaReference)return null;try{return areaMatcher(p);}catch{return {status:'unavailable',reason:'dataset-invalid',candidates:[]};}};
 const $=id=>document.getElementById(id);
@@ -1221,7 +1222,7 @@ function buildDrillingUI(){
  chipGroup(layerForm,'drillingColorChips','土色');
  const soil=chipGroup(layerForm,'drillingSoilChips','土質'),other=document.createElement('input');other.type='text';other.id='drillingSoilOther';other.placeholder='輸入其他土質';other.maxLength=40;other.setAttribute('aria-label','其他土質');other.hidden=true;soil.append(other);
  other.addEventListener('input',()=>{drillingForm.soil=other.value;saveLayerDraft();});
- const note=field(layerForm,'drillingLayerNote','備註','textarea');note.rows=2;note.maxLength=2000;
+ const note=field(layerForm,'drillingLayerNote','備註','textarea');note.rows=5;note.maxLength=2000;initAutoGrow([note]);
  note.parentElement.className='drilling-note-field';
  const trackCaret=()=>{drillingNoteCaret=note.selectionStart>=note.value.length?null:note.selectionStart;};
  const updateNoteValue=()=>{const had=Boolean(drillingForm.note.trim());drillingForm.note=note.value;if(had&&!drillingForm.note.trim())drillingSuggestMode='next';trackCaret();saveLayerDraft();};
