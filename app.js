@@ -55,7 +55,7 @@ import {isHeif,heifToJpeg,jpegName,canDecode,describeFormat} from './heic.js';
 import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
 import {AREA_DATA} from './area-data.js';
 import {createAreaMatcher,areaReferenceText} from './area-reference.js';
-import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight} from './drill-plan.js';
+import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight,splitGnssScan,gnssPoint} from './drill-plan.js';
 import {createDrillMap} from './drill-map.js';
 import {initAutoGrow} from './form-fit.js';
 let areaMatcher;try{areaMatcher=createAreaMatcher(AREA_DATA);}catch{areaMatcher=()=>({status:'unavailable',reason:'dataset-invalid',candidates:[],datasetVersion:AREA_DATA?.version});}
@@ -1184,11 +1184,25 @@ function buildDrillingUI(){
  const form=el('form','drillingForm');form.noValidate=true;form.onsubmit=e=>e.preventDefault();editor.append(form);
  // 每孔先打點（老闆 12-22）：最上面填 GNSS 顯示的高度，換算成海拔和建議深度。
  const gnssSet=document.createElement('fieldset');gnssSet.append(text('legend','GNSS 打點'));form.append(gnssSet);
- const gnss=field(gnssSet,'drillingGnss','GNSS 高度（m）');gnss.parentElement.className='drilling-fact-field';gnss.inputMode='decimal';gnss.maxLength=60;gnss.autocomplete='off';gnss.placeholder='照儀器上的數字填';
+ const easting=field(gnssSet,'drillingEasting','東距 E'),northing=field(gnssSet,'drillingNorthing','北距 N');
+ const gnss=field(gnssSet,'drillingGnss','高度（m）');gnss.parentElement.className='drilling-fact-field';gnss.inputMode='decimal';gnss.maxLength=400;gnss.autocomplete='off';gnss.placeholder='照儀器上的數字填';
  gnssSet.append(el('p','drillingGnssResult','','drill-target'));
- gnss.addEventListener('input',()=>{const read=readGnssHeight(gnss.value,projectInfo(currentProject).geoidM);editDrillingHole({gnss:gnss.value.trim(),elevation:read?String(read.elevation):''});renderDrillTarget();});
+ for(const input of [easting,northing]){input.parentElement.className='drilling-fact-field';input.inputMode='decimal';input.maxLength=400;input.autocomplete='off';input.placeholder=input===easting?'6 位數':'7 位數';}
+ const saveGnss=()=>{const read=readGnssHeight(gnss.value,projectInfo(currentProject).geoidM);editDrillingHole({easting:easting.value.trim().slice(0,60),northing:northing.value.trim().slice(0,60),gnss:gnss.value.trim().slice(0,60),elevation:read?String(read.elevation):''});renderDrillTarget();};
+ // 一次掃進整個畫面：座標和高度各歸各欄；沒掃到的欄位保留原值，掃到但分不出高度就留給人填。
+ for(const input of [easting,northing,gnss])input.addEventListener('input',()=>{
+  const scan=splitGnssScan(input.value);
+  if(scan){if(!scan[{drillingEasting:'easting',drillingNorthing:'northing',drillingGnss:'gnss'}[input.id]])input.value='';for(const [to,key] of [[easting,'easting'],[northing,'northing'],[gnss,'gnss']])if(scan[key])to.value=scan[key];}
+  saveGnss();
+ });
+ // 東距、北距填反：大小就看得出來。兩欄都填了才對調，只填一欄就搬會被接著填的數字蓋掉。
+ for(const input of [easting,northing])input.addEventListener('change',()=>{
+  const digits=input.value.normalize('NFKC').match(/\d+(?:\.\d+)?/g);if(digits?.length===1)input.value=digits[0];
+  if(gnssPoint({easting:northing.value,northing:easting.value}))[easting.value,northing.value]=[northing.value,easting.value];
+  saveGnss();
+ });
  // 掃描會帶進「H:」「m」這些字，離開欄位時只留數字。
- gnss.addEventListener('change',()=>{const read=readGnssHeight(gnss.value);if(!read||gnss.value===String(read.value))return;gnss.value=String(read.value);editDrillingHole({gnss:gnss.value});});
+ gnss.addEventListener('change',()=>{const read=readGnssHeight(gnss.value);if(!read||gnss.value===String(read.value))return;gnss.value=String(read.value);saveGnss();});
  // Filled once when the hole opens, then folded to one line so each layer starts at the top of the screen.
  const basicsSet=document.createElement('fieldset'),basicsFold=el('details','drillingBasics','','drilling-basics'),basics=el('div','drillingBasicsFields');
  basicsFold.append(el('summary','drillingBasicsLine'),basics);basicsSet.append(text('legend','孔基本資料'),basicsFold);form.append(basicsSet);
@@ -1273,7 +1287,7 @@ function buildDrillingUI(){
  editor.append(el('p','drillingStatus','','drilling-status'),bottom);
  editor.querySelector('#drillingStatus').setAttribute('role','status');
  const output=card('02','輸出鑽探紀錄','drillingOutput',holesTab);
- output.append(el('p','','預設勾選已完成的孔，依孔號排序；有填 GNSS 高度的會帶入換算後的海拔高度；座標、標準高留空，之後由 GNSS 資料合併。鑽探紀錄與土芯照存在本機 App 裡；請用下方「03 備份」定期備份到雲端硬碟。','export-note'),el('ul','drillingExportList'));
+ output.append(el('p','','預設勾選已完成的孔，依孔號排序；有填 GNSS 打點的會帶入座標和換算後的海拔高度，沒填的留空；標準高一律留空。鑽探紀錄與土芯照存在本機 App 裡；請用下方「03 備份」定期備份到雲端硬碟。','export-note'),el('ul','drillingExportList'));
  output.append(button('drillingDownload','下載 Word',()=>runDrilling(downloadDrillingDoc)));
  const cloud=el('details','drillingCloud');cloud.append(text('summary','上傳為 Google 文件'));
  const folder=document.createElement('input');folder.type='hidden';folder.id='drillingFolder';
@@ -1469,13 +1483,23 @@ function drillTargetText(d){
  if(d.cm===null)return '高度看起來不對，算不出建議深度。請檢查 GNSS 的數字和桿高。';
  return `建議鑽到 ${d.cm} cm（${d.surveyed?'依孔口海拔計算':'還沒填 GNSS 高度，先用保守值'}）`;
 }
+// 打點座標對照匯入的孔位：離哪個預定孔最近，不是這一孔就提醒（老闆 12-22）。
+function gnssPlaceText(hole){
+ if(!hole.easting&&!hole.northing)return '';
+ const at=gnssPoint(hole);if(!at)return '座標還不完整：東距是 6 位數、北距是 7 位數（TWD97，公尺）。';
+ const near=drillPlan&&nearestPoint(drillPlan.points,at),mine=drillPlan?.points.find(p=>holeKey(p.no)===holeKey(hole.holeNo));
+ if(!near)return '座標已記下。';
+ const far=p=>`${distanceTo(at,p).toFixed(1)} 公尺`;
+ return !mine?`座標已記下，最近的預定孔是 ${near.no}（${far(near)}）。`:near.no===mine.no?`座標已記下，離 ${mine.no} 預定孔位 ${far(mine)}。`:`請確認孔號或座標：這個點離 ${near.no} 最近（${far(near)}），離 ${mine.no} 有 ${far(mine)}。`;
+}
 function renderDrillTarget(){
  const hole=drillingHole(),box=$('drillingTarget');if(!hole)return;
  const result=$('drillingGnssResult'),typed=hole.gnss||hole.elevation,read=readGnssHeight(typed,projectInfo(currentProject).geoidM);
  const key=holeKey(hole.holeNo),d=key?drillDepth(drillPlan?.points.find(p=>holeKey(p.no)===key),hole.elevation):null;box.hidden=!d;
- result.textContent=!typed?'填好會自動換算海拔和建議深度。iPhone 可以點一下欄位，選「掃描文字」對著儀器螢幕讀數字；讀完請核對。'
+ const place=gnssPlaceText(hole);
+ result.textContent=(place?place+'\n':'')+(!typed?place?'高度還沒填。':'填好會自動換算海拔和建議深度。iPhone 可以點一下欄位，選「掃描文字」對著儀器螢幕讀數字，座標和高度會自動分到各欄；讀完請核對。'
   :!read?'讀不出高度，請只留一個數字，例如 28.62。'
-  :`海拔 ${read.elevation.toFixed(2)} m${read.ellipsoidal?`（橢球高 ${read.value} − ${projectInfo(currentProject).geoidM}）`:'（已是海拔，不再換算）'}${d?'\n'+drillTargetText(d):''}`;
+  :`海拔 ${read.elevation.toFixed(2)} m${read.ellipsoidal?`（橢球高 ${read.value} − ${projectInfo(currentProject).geoidM}）`:'（已是海拔，不再換算）'}${d?'\n'+drillTargetText(d):''}`);
  if(!d)return;
  const left=d.cm===null?null:d.cm-holeDepth(hole);box.dataset.reached=String(left!==null&&left<=0);
  box.textContent=drillTargetText(d)+(left===null?'':left>0?`，還差 ${left} cm`:'，已達到')+(d.surveyed?'':'。在最上面填 GNSS 高度就會重算。');
@@ -1485,6 +1509,7 @@ function renderDrillingEditor(){
  renderDrillingSummary();renderBasicsLine(hole);
  for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay'],['drillingSurface','surface'],['drillingEndReason','endReason'],...HOLE_PICKS])if(document.activeElement!==$(id))$(id).value=hole[key];
  if(document.activeElement!==$('drillingGnss'))$('drillingGnss').value=hole.gnss||hole.elevation;
+ for(const [id,key] of [['drillingEasting','easting'],['drillingNorthing','northing']])if(document.activeElement!==$(id))$(id).value=hole[key];
  renderHoleFacts();renderHolePicks();
  $('drillingDepth').textContent=hole.layers.length?`共 ${hole.layers.length} 層，目前深度 ${holeDepth(hole)} cm`:'尚無分層。';
  renderDrillTarget();

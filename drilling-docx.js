@@ -2,6 +2,7 @@
 // (same rows, labels, 9817-wide table and 1.27 cm margins). Columns are rebalanced from the template's
 // [2706,1691,370,1120,3930] so 備註 gets the width, keeping the left/right split of the top rows at 4767.
 import {zipStore,xmlText} from './docx.js';
+import {gnssPoint} from './drill-plan.js';
 import {validateHole,sortHoles,holeDepth,drillingDate,outputNotes} from './drilling-form.js';
 const XML='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -32,11 +33,11 @@ export async function drillingDocx(holes,{photos=new Map()}={}){
   return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="土芯照${id}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}.jpg"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="image${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
  }
  function table(hole,index){
-  const layers=hole.layers.length?hole.layers:[null],notes=outputNotes(hole),photo=photos.get(hole.id);
+  const at=gnssPoint(hole),layers=hole.layers.length?hole.layers:[null],notes=outputNotes(hole),photo=photos.get(hole.id);
   const rows=[
    row(278,[cell(0,5,label('遺址鑽探記錄表',{jc:'center',pageBreak:index>0}),{center:true})]),
    row(408,[cell(0,3,label('遺址名稱：'+hole.siteName)),cell(3,2,label('鑽探日期：'+drillingDate(hole.workDay)))]),
-   row(348,[cell(0,3,label('孔    號：'+hole.holeNo)),cell(3,2,label('座標：E　　　　×N　　　　m'))]),
+   row(348,[cell(0,3,label('孔    號：'+hole.holeNo)),cell(3,2,label(at?`座標：E${at.x}×N${at.y}m`:'座標：E　　　　×N　　　　m'))]),
    row(360,[cell(0,3,label(`地表下鑽探深度：${holeDepth(hole)}cm`)),cell(3,2,label('地下水位：'+(hole.groundwater||'　　')))]),
    row(336,[cell(0,3,label('標準高：　　m')),cell(3,2,label(`海拔高度：${hole.elevation||'　　'}m`))]),
    // 天氣、鑽具（老闆 12-07）：模板沒有這列，加在高程下方。

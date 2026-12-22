@@ -87,7 +87,7 @@ export function validateHole(raw){
  if(!Array.isArray(raw.layers))fail('分層格式無效');
  if(!HOLE_STATUSES.includes(raw.status))fail('孔狀態格式無效');
  for(const key of ['createdAt','updatedAt'])if(!Number.isFinite(raw[key]))fail('時間格式無效');
- return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),weather:holeFact(raw.weather,'天氣'),tool:holeFact(raw.tool,'鑽具'),groundwater:holeFact(raw.groundwater,'地下水位'),elevation:holeFact(raw.elevation,'孔口海拔'),gnss:holeFact(raw.gnss,'GNSS 高度'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,surfacePhotoIds:checkPhotoIds(raw.surfacePhotoIds??[],'地表照'),corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
+ return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),weather:holeFact(raw.weather,'天氣'),tool:holeFact(raw.tool,'鑽具'),groundwater:holeFact(raw.groundwater,'地下水位'),elevation:holeFact(raw.elevation,'孔口海拔'),gnss:holeFact(raw.gnss,'GNSS 高度'),easting:holeFact(raw.easting,'東距'),northing:holeFact(raw.northing,'北距'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,surfacePhotoIds:checkPhotoIds(raw.surfacePhotoIds??[],'地表照'),corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
 }
 // Holes from a TAR backup: every one valid and new, or the restore writes nothing. A backup without the field (older than Release 58) restores no holes.
 export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
@@ -162,9 +162,9 @@ export function holePosition(hole,photoLocation){
  return null;
 }
 export function holesCsv(holes,photoLabel=()=>'',photoLocation=()=>null){
- const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號','地表照編號','地表現況','終孔原因','天氣','鑽具','地下水位','手機GPS緯度','手機GPS經度','GPS精度m','GPS來源','GNSS高度m','海拔高度m'],...sortHoles(holes).map(h=>{
+ const rows=[['孔號','日期','遺址名稱','鑽探深度cm','層數','土芯照編號','地表照編號','地表現況','終孔原因','天氣','鑽具','地下水位','手機GPS緯度','手機GPS經度','GPS精度m','GPS來源','東距E','北距N','GNSS高度m','海拔高度m'],...sortHoles(holes).map(h=>{
   const at=holePosition(h,photoLocation);
-  return [h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoIds.map(photoLabel).join('、'),h.surfacePhotoIds.map(photoLabel).join('、'),h.surface,h.endReason,h.weather,h.tool,h.groundwater,...at?[at.latitude.toFixed(7),at.longitude.toFixed(7),String(Math.round(at.accuracyM)),at.from]:['','','',''],h.gnss,h.elevation];
+  return [h.holeNo,drillingDate(h.workDay),h.siteName,String(holeDepth(h)),String(h.layers.length),h.corePhotoIds.map(photoLabel).join('、'),h.surfacePhotoIds.map(photoLabel).join('、'),h.surface,h.endReason,h.weather,h.tool,h.groundwater,...at?[at.latitude.toFixed(7),at.longitude.toFixed(7),String(Math.round(at.accuracyM)),at.from]:['','','',''],h.easting,h.northing,h.gnss,h.elevation];
  })];
  return '﻿'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }

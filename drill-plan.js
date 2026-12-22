@@ -47,6 +47,21 @@ export function readPlan(json){
  }catch{return null;}
 }
 
+// A scan of the whole GNSS screen, sorted into its fields. The easting and northing tell themselves apart by size; the height only
+// when a single other decimal of 2 or more is left (accuracies are smaller; a pole height or a second height makes it a guess, so none).
+// null: nothing to sort (one number, no coordinate, or two candidates for one).
+export function splitGnssScan(raw){
+ const numbers=(String(raw??'').normalize('NFKC').replace(/(\d),(?=\d{3})/g,'$1').match(/\d+(?:\.\d+)?/g)??[]);
+ const east=numbers.filter(n=>isX(+n)),north=numbers.filter(n=>isY(+n));
+ if(numbers.length<2||east.length>1||north.length>1||!east.length&&!north.length)return null;
+ const height=numbers.filter(n=>n.includes('.')&&+n>=2&&!isX(+n)&&!isY(+n));
+ return {easting:east[0]??'',northing:north[0]??'',gnss:height.length===1?height[0]:''};
+}
+// The surveyed point of a hole, or null until both numbers are plausible TWD97 metres.
+export function gnssPoint({easting,northing}){
+ const x=numberOf(String(easting??'').normalize('NFKC').trim()),y=numberOf(String(northing??'').normalize('NFKC').trim());
+ return isX(x)&&isY(y)?{x,y}:null;
+}
 // The height read off the GNSS screen, typed or scanned (「H:28.621m」 is fine). Ground here is far below the geoid undulation,
 // so a value above it is an ellipsoidal height and gets it subtracted; a smaller one already is the elevation. Two numbers: no guess.
 export function readGnssHeight(raw,geoidM){
