@@ -4,7 +4,7 @@ import {distanceTo} from './drill-plan.js';
 const TAP_RADIUS=26,MOVE_SLOP=8,MAX_ZOOM=16,PAD=22;
 const LOOK={done:['#1a4a3c','#1a4a3c'],drilling:['#f2b134','#5e3b06'],todo:['#fffdf8','#675e4d']};
 export function createDrillMap(canvas,{onPick}){
- let points=[],selected=null,me=null,target=null,zoom=1,centre=null,box=null;
+ let points=[],selected=null,me=null,heading=null,frame=0,target=null,zoom=1,centre=null,box=null;
  const pointers=new Map();let moved=false,pinch=null;
  const size=()=>({w:canvas.clientWidth,h:canvas.clientHeight});
  function scale(){const {w,h}=size();return Math.min((w-PAD*2)/Math.max(box.w,1),(h-PAD*2)/Math.max(box.h,1))*zoom;}
@@ -27,11 +27,17 @@ export function createDrillMap(canvas,{onPick}){
    if(labels){g.fillStyle='#231f18';g.fillText(p.no,x,y+r+(p.no===selected?9:3));}}
   const goal=me&&points.find(p=>p.no===target);
   if(goal){const [x,y]=toScreen(me),[tx,ty]=toScreen(goal);g.setLineDash([7,6]);g.lineWidth=2.5;g.strokeStyle='#1e62d0';g.beginPath();g.moveTo(x,y);g.lineTo(tx,ty);g.stroke();g.setLineDash([]);}
-  if(me){const [x,y]=toScreen(me);g.beginPath();g.arc(x,y,Math.max(8,me.accuracyM*s),0,7);g.fillStyle='rgba(30,98,208,.16)';g.fill();g.beginPath();g.arc(x,y,7,0,7);g.fillStyle='#1e62d0';g.fill();g.lineWidth=2.5;g.strokeStyle='#fff';g.stroke();}
+  if(me){const [x,y]=toScreen(me);g.beginPath();g.arc(x,y,Math.max(8,me.accuracyM*s),0,7);g.fillStyle='rgba(30,98,208,.16)';g.fill();if(heading!==null)beam(g,x,y);g.beginPath();g.arc(x,y,heading===null?7:9,0,7);g.fillStyle='#1e62d0';g.fill();g.lineWidth=2.5;g.strokeStyle='#fff';g.stroke();}
   const at=points.find(p=>p.no===selected);
   if(at){const [x,y]=toScreen(at);g.beginPath();g.arc(x,y,r+5,0,7);g.lineWidth=3;g.strokeStyle='#b3261e';g.stroke();if(!labels){g.font='700 15px system-ui, sans-serif';g.lineWidth=4;g.strokeStyle='#fffdf8';const ty=y>40?y-r-24:y+r+8,tx=Math.min(w-24,Math.max(24,x));g.strokeText(at.no,tx,ty);g.fillStyle='#231f18';g.fillText(at.no,tx,ty);}}
   const bar=[5,10,20,50,100,200,500,1000,2000,5000].filter(m=>m*s<=w/3).at(-1);
   if(bar){g.fillStyle='rgba(255,253,248,.85)';g.fillRect(6,h-28,bar*s+16,24);g.fillStyle=g.strokeStyle='#231f18';g.lineWidth=2;g.beginPath();g.moveTo(14,h-8);g.lineTo(14+bar*s,h-8);g.stroke();g.font='600 12px system-ui, sans-serif';g.textAlign='left';g.fillText(bar+' 公尺',14,h-25);}
+ }
+ // Where the phone faces: a fan from the blue dot, clockwise from north, fading outward.
+ function beam(g,x,y){
+  const length=84,half=.5,up=heading*Math.PI/180-Math.PI/2,fade=g.createRadialGradient(x,y,6,x,y,length);
+  fade.addColorStop(0,'rgba(30,98,208,.75)');fade.addColorStop(1,'rgba(30,98,208,.08)');
+  g.beginPath();g.moveTo(x,y);g.arc(x,y,length,up-half,up+half);g.closePath();g.fillStyle=fade;g.fill();
  }
  let spacing=0;
  function nearestGap(list){let gap=Infinity;for(const p of list.slice(0,40))for(const q of list)if(q!==p)gap=Math.min(gap,distanceTo(p,q));return Number.isFinite(gap)?gap:0;}
@@ -61,6 +67,11 @@ export function createDrillMap(canvas,{onPick}){
   },
   select(no,{reveal=false}={}){selected=no;const p=points.find(q=>q.no===no);if(p&&reveal){zoom=Math.max(zoom,4);centre={x:p.x,y:p.y};clamp();}draw();},
   setPosition(at){me=at;draw();},
+  // Compass readings come many times a second: one redraw a frame, and none for a turn too small to see.
+  setHeading(next){
+   if(next===heading||next!==null&&heading!==null&&Math.abs((next-heading+540)%360-180)<1)return;
+   heading=next;if(me&&!frame)frame=requestAnimationFrame(()=>{frame=0;draw();});
+  },
   setTarget(no){if(no!==target){target=no;draw();}},
   zoomBy(factor){const {w,h}=size();if(box)zoomAt(factor,w/2,h/2);},
   fit(){zoom=1;if(box){clamp();draw();}},

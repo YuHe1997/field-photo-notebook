@@ -1336,7 +1336,7 @@ function buildPlanCard(box,{el,button}){
  const guide=el('div','planGuide','','plan-guide');guide.hidden=true;guide.setAttribute('role','status');
  const arrow=el('div','planArrow','','plan-arrow');arrow.setAttribute('aria-hidden','true');arrow.innerHTML='<svg viewBox="0 0 100 100"><path class="plan-arrow-head" d="M50 6 L84 84 L50 66 L16 84 Z"/><g class="plan-arrow-here"><circle cx="50" cy="50" r="42"/><path d="M30 52 L45 66 L71 36"/></g></svg>';
  const words=el('div','','','plan-guide-text');words.append(el('strong','planGuideTitle'),el('p','planGuideTurn'),el('p','planGuideNote'));guide.append(arrow,words);
- body.append(legend,frame,button('planLocate','顯示我的位置',togglePlanLocation),guide,el('p','planHere','','plan-here'),pick,find);
+ body.append(legend,frame,button('planLocate','顯示我的位置和方向',togglePlanLocation),guide,el('p','planHere','','plan-here'),pick,find);
  box.append(el('p','planIntro','匯入孔位 CSV（孔號和 TWD97 座標），就能在圖上看到每一孔的位置和進度。','export-note'),body,el('p','planStatus','','drilling-status'),button('planImport','匯入孔位 CSV',()=>file.click()),file,el('p','planNote','','export-note'));
  box.querySelector('#planStatus').setAttribute('role','status');
  drillMap=createDrillMap(canvas,{onPick:no=>pickPlanPoint(no)});
@@ -1381,7 +1381,7 @@ function renderPlanGuide(){
 function onPlanHeading(e){
  const angle=screen.orientation?.angle??window.orientation??0,next=screenHeading(e,angle);if(next===null)return;
  if(e.type==='deviceorientation'&&!Number.isFinite(e.webkitCompassHeading))return; // Android's plain event is relative; its absolute twin carries the compass.
- planCompass=true;planHeading=smoothHeading(Date.now()-planHeadingAt<3000?planHeading:null,next);planHeadingAt=Date.now();if(planGoal)renderPlanGuide();
+ planCompass=true;planHeading=smoothHeading(Date.now()-planHeadingAt<3000?planHeading:null,next);planHeadingAt=Date.now();drillMap.setHeading(planHeading);if(planGoal)renderPlanGuide();
 }
 function startPlanCompass(){
  const E=window.DeviceOrientationEvent;if(!E)return;
@@ -1391,9 +1391,9 @@ function startPlanCompass(){
 }
 function pickPlanPoint(no,reveal=false){planSelected=no;drillMap.select(no,{reveal});renderPlan();}
 function stopPlanLocation(){
- window.removeEventListener('deviceorientationabsolute',onPlanHeading);window.removeEventListener('deviceorientation',onPlanHeading);planHeading=null;planHeadingAt=0;planCompass=false;planGoal=null;
+ window.removeEventListener('deviceorientationabsolute',onPlanHeading);window.removeEventListener('deviceorientation',onPlanHeading);planHeading=null;planHeadingAt=0;planCompass=false;planGoal=null;drillMap.setHeading(null);
  if(planWatch!==null)navigator.geolocation?.clearWatch(planWatch);const was=planWatch!==null||planMe;planWatch=null;planMe=null;
- if($('planLocate')){$('planLocate').textContent='顯示我的位置';$('planGuide').hidden=true;drillMap.setTarget(null);if(was){drillMap.setPosition(null);renderPlan();}}
+ if($('planLocate')){$('planLocate').textContent='顯示我的位置和方向';$('planGuide').hidden=true;drillMap.setTarget(null);if(was){drillMap.setPosition(null);renderPlan();}}
 }
 function togglePlanLocation(){
  if(planWatch!==null){stopPlanLocation();$('planStatus').textContent='';return;}
