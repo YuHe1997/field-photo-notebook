@@ -1,4 +1,5 @@
 import {workDayOf,validDay,validateGroup,validCrop,normalizeCrop,rotateCrop,planDayMove} from './core.js';
+import {validBoard,normalizeBoard} from './photo-board.js';
 import {compareGroups} from './ordering.js';
 import {PROJECTS,DEFAULT_PROJECT,projectOf,readCounters,mergeProjectCounters,countersForRecords} from './projects.js';
 let connection;
@@ -58,6 +59,8 @@ export const removeGroup=id=>transaction(['groups'],tx=>tx.objectStore('groups')
 export const setPhotoRotation=(id,rotation,delta=0)=>transaction(['photos'],tx=>{if(![0,90,180,270].includes(rotation))throw Error('旋轉角度無效');const store=tx.objectStore('photos'),r=store.get(id);r.onsuccess=checked(tx,()=>{if(!r.result)throw Error('照片已不存在，請重新整理');const next={...r.result,displayRotation:rotation};if(validCrop(next.crop)){const c=delta?normalizeCrop(rotateCrop(next.crop,delta)):next.crop;if(c)next.crop=c;else delete next.crop;}store.put(next);});});
 // Non-destructive 4:3 crop window (normalised to the displayed photo). null removes it. Original bytes are never touched.
 export const setPhotoCrop=(id,crop)=>transaction(['photos'],tx=>{const value=crop===null?null:normalizeCrop(crop);if(crop!==null&&!value)throw Error('裁切範圍無效');const store=tx.objectStore('photos'),r=store.get(id);r.onsuccess=checked(tx,()=>{if(!r.result)throw Error('照片已不存在，請重新整理');const next={...r.result};if(value)next.crop=value;else delete next.crop;store.put(next);});});
+// 電子字牌的位置與大小；null＝這張不貼。原始影像不動。
+export const setPhotoBoard=(id,board)=>transaction(['photos'],tx=>{if(board!==null&&!validBoard(board))throw Error('字牌位置無效');const store=tx.objectStore('photos'),r=store.get(id);r.onsuccess=checked(tx,()=>{if(!r.result)throw Error('照片已不存在，請重新整理');const next={...r.result};if(board)next.board=normalizeBoard(board);else delete next.board;store.put(next);});});
 // Deletion is permanent but only for ungrouped originals. Check references INSIDE the same
 // transaction to protect a group another tab may have saved after the confirmation.
 export const deletePhotos=ids=>transaction(['photos','assets','groups'],tx=>{if(!ids.length||new Set(ids).size!==ids.length)throw Error('請選取照片');const r=tx.objectStore('groups').getAll();r.onsuccess=checked(tx,()=>{if(r.result.some(g=>g.photoIds.some(id=>ids.includes(id))))throw Error('照片已加入紀錄集，請先移出紀錄集再刪除');const p=tx.objectStore('photos').getAll();p.onsuccess=checked(tx,()=>{if(ids.some(id=>!p.result.some(x=>x.id===id)))throw Error('照片已變更，請重新整理');for(const id of ids){tx.objectStore('photos').delete(id);tx.objectStore('assets').delete(id);}});});});

@@ -16,7 +16,7 @@ export const PROJECTS=Object.freeze([
  Object.freeze({id:'nuke1-monitoring',name:'核能一廠三號低放射性廢棄物貯存庫暨土石方暫置場興建工程',shortName:'核一監看案',areaReference:false,monitoringFormat:'nuke1',kind:'monitoring',photoRoot:Object.freeze({id:'1k7fID0-oxtf6l7rBM0lW9kkfqcouq0iQ',name:'07_監看紀錄',month:'ym'})}),
  Object.freeze({id:'beigang-monitoring',name:'北港共融環境改善整體計畫一期工程',shortName:'北港監看',areaReference:false,monitoringFormat:'nuke1',kind:'monitoring'}),
  Object.freeze({id:'guanmiao-monitoring',name:'台19甲線47K+350~50K+800（新樁號49K+482~52K+934）拓寬工程施工期間文化資產監看計畫',shortName:'關廟台19甲監看',areaReference:false,monitoringFormat:'shanhua',kind:'monitoring'}),
- Object.freeze({id:'nanke-chiayi-2-drilling',name:'南部科學園區嘉義園區二期考古鑽探',shortName:'南科嘉義二期鑽探',areaReference:true,monitoringFormat:'drilling',kind:'drilling',geoidM:20.19,targetM:6.3})
+ Object.freeze({id:'nanke-chiayi-2-drilling',name:'南部科學園區嘉義園區二期考古鑽探',shortName:'南科嘉義二期鑽探',areaReference:true,monitoringFormat:'drilling',kind:'drilling',geoidM:20.19,targetM:6.3,boardHead:Object.freeze(['CY2','AUGER'])})
 ]);
 export const projectsOfKind=kind=>PROJECTS.filter(p=>p.kind===kind);
 // Unknown identifiers fail closed to the legacy project, never to Shanhua.
