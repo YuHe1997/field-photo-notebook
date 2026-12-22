@@ -55,7 +55,7 @@ import {isHeif,heifToJpeg,jpegName,canDecode,describeFormat} from './heic.js';
 import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
 import {AREA_DATA} from './area-data.js';
 import {createAreaMatcher,areaReferenceText} from './area-reference.js';
-import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived} from './drill-plan.js';
+import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey} from './drill-plan.js';
 import {createDrillMap} from './drill-map.js';
 import {initAutoGrow} from './form-fit.js';
 let areaMatcher;try{areaMatcher=createAreaMatcher(AREA_DATA);}catch{areaMatcher=()=>({status:'unavailable',reason:'dataset-invalid',candidates:[],datasetVersion:AREA_DATA?.version});}
@@ -1197,10 +1197,12 @@ function buildDrillingUI(){
  function photoBlock(parent,kind){const {label}=HOLE_PHOTOS[kind],input=document.createElement('input');input.type='file';input.accept='image/*';input.setAttribute('capture','environment');input.id=kind+'PhotoInput';input.className='drilling-file-input';input.tabIndex=-1;input.setAttribute('aria-hidden','true');
   const preview=el('div',kind+'PhotoPreview','','drilling-photo-preview');parent.append(preview,input,button(kind+'PhotoButton','拍'+label,()=>{if(!drillingWorking)input.click();}));
   input.onchange=()=>runDrilling(async()=>{const file=input.files[0];input.value='';if(file)await saveHolePhoto(kind,file);});}
+ const elevation=field(basics,'drillingElevation','孔口海拔（m）');elevation.parentElement.className='drilling-fact-field';elevation.inputMode='decimal';elevation.maxLength=20;elevation.autocomplete='off';elevation.placeholder='GNSS 正高，例如 8.00';
+ elevation.addEventListener('input',()=>{editDrillingHole({elevation:elevation.value.trim()});renderDrillTarget();});
  const surface=factField(basics,'drillingSurface','地表現況');photoBlock(basics,'surface');
  for(const [id,key,label] of HOLE_PICKS.filter(p=>p[1]!=='groundwater'))pickField(basics,id,key,label);
  holeNo.maxLength=20;holeNo.autocomplete='off';holeNo.setAttribute('autocapitalize','characters');site.maxLength=100;site.autocomplete='off';
- holeNo.addEventListener('input',()=>editDrillingHole({holeNo:holeNo.value.trim()}));
+ holeNo.addEventListener('input',()=>{editDrillingHole({holeNo:holeNo.value.trim()});renderDrillTarget();});
  site.addEventListener('input',()=>{try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_SITE_KEY,currentProject),site.value.trim());}catch{}editDrillingHole({siteName:site.value.trim()});});
  day.addEventListener('input',()=>{if(validDay(day.value))editDrillingHole({workDay:day.value});else drillingSay('請選擇鑽探日期');});
  // 改了鑽探日期：這孔記在別天的照片要不要一起搬（老闆 12-22）。
@@ -1211,7 +1213,7 @@ function buildDrillingUI(){
   await drillingSaving;const n=await db.movePhotosToDay(ids,to,currentProject);await load();
   drillingSay(`已把這孔 ${n} 張照片改到 ${to}`);
  }));
- const layers=document.createElement('fieldset');layers.append(text('legend','分層'),el('p','drillingDepth'),el('ol','drillingLayers'));form.append(layers);
+ const layers=document.createElement('fieldset');layers.append(text('legend','分層'),el('p','drillingDepth'),el('p','drillingTarget','','drill-target'),el('ol','drillingLayers'));form.append(layers);
  const layerForm=el('fieldset','drillingLayerForm');layerForm.append(el('legend','drillingLayerLegend','新增一層'),el('p','drillingLayerStart'));form.append(layerForm);
  const copy=el('div','drillingCopyRow','','drilling-copy-row');copy.append(button('drillingCopyAbove','複製上一層',()=>copyLayerFrom('above')),button('drillingCopyPrevHole','複製上一孔同層',()=>copyLayerFrom('previousHole')));layerForm.append(copy);
  // 本案常見土層（老闆 12-22）：點一下帶入土色、土質和一段描述；再點一次換一種說法。
@@ -1266,7 +1268,7 @@ function buildDrillingUI(){
  editor.append(el('p','drillingStatus','','drilling-status'),bottom);
  editor.querySelector('#drillingStatus').setAttribute('role','status');
  const output=card('02','輸出鑽探紀錄','drillingOutput',holesTab);
- output.append(el('p','','預設勾選已完成的孔，依孔號排序；座標、標準高、海拔高度留空，之後由 GNSS 資料合併。鑽探紀錄與土芯照存在本機 App 裡；請用下方「03 備份」定期備份到雲端硬碟。','export-note'),el('ul','drillingExportList'));
+ output.append(el('p','','預設勾選已完成的孔，依孔號排序；有填孔口海拔的會帶入海拔高度；座標、標準高留空，之後由 GNSS 資料合併。鑽探紀錄與土芯照存在本機 App 裡；請用下方「03 備份」定期備份到雲端硬碟。','export-note'),el('ul','drillingExportList'));
  output.append(button('drillingDownload','下載 Word',()=>runDrilling(downloadDrillingDoc)));
  const cloud=el('details','drillingCloud');cloud.append(text('summary','上傳為 Google 文件'));
  const folder=document.createElement('input');folder.type='hidden';folder.id='drillingFolder';
@@ -1361,9 +1363,10 @@ function renderPlan(){
  planGoal=planMe?points.find(p=>p.no===planSelected)??nearestPoint(points.filter(p=>p.state==='todo'),planMe):null;drillMap.setTarget(planGoal?.no??null);renderPlanGuide();
  const box=$('planPick'),point=points.find(p=>p.no===planSelected);
  if(!point){box.replaceChildren(text('p','點圖上的孔，可以看孔號、座標和進度。'));return;}
+ const depth=drillDepth(point,point.hole?.elevation);
  const go=text('button',point.hole?'打開這孔的紀錄':`開 ${point.no} 的鑽探紀錄`);go.type='button';go.id='planOpen';
  go.onclick=()=>{if(point.hole)openDrillingHole(point.hole.id);else runDrilling(()=>openNewHole(point.no));};
- box.replaceChildren(text('strong',`${point.no} · ${PLAN_STATES[point.state]}`),text('p',`東距 ${point.x.toFixed(2)}　北距 ${point.y.toFixed(2)}（TWD97）`),...planMe?[text('p',`從你的位置往${directionTo(planMe,point)}方 ${Math.round(distanceTo(planMe,point))} 公尺`)]:[],go);
+ box.replaceChildren(text('strong',`${point.no} · ${PLAN_STATES[point.state]}`),...depth?[text('p',drillTargetText(depth))]:[],text('p',`東距 ${point.x.toFixed(2)}　北距 ${point.y.toFixed(2)}（TWD97）`),...planMe?[text('p',`從你的位置往${directionTo(planMe,point)}方 ${Math.round(distanceTo(planMe,point))} 公尺`)]:[],go);
 }
 // The arrow turns with the phone when there is a compass; without one it is drawn on the north-up map's terms.
 function renderPlanGuide(){
@@ -1456,12 +1459,24 @@ function renderDrillingList(){
  }
 }
 function renderDrillingSummary(){const hole=drillingHole();if(hole)$('drillingHoleSummary').textContent=`孔 ${holeName(hole)} · ${hole.status==='done'?'完成':'鑽探中'} · 目前深度 ${holeDepth(hole)} cm`;}
+// 建議鑽探深度（老闆 12-22）：孔口海拔減目標海拔；還沒測海拔的孔用孔位 CSV 裡的保守值。
+function drillTargetText(d){
+ if(d.cm===null)return '孔口海拔看起來不對，算不出建議深度。GNSS 直接顯示的是橢球高，要先減掉大地起伏換成正高。';
+ return `建議鑽到 ${d.cm} cm（${d.surveyed?'依孔口海拔計算':'還沒測孔口海拔，先用保守值'}）`;
+}
+function renderDrillTarget(){
+ const hole=drillingHole(),box=$('drillingTarget');if(!hole)return;
+ const key=holeKey(hole.holeNo),d=key?drillDepth(drillPlan?.points.find(p=>holeKey(p.no)===key),hole.elevation):null;box.hidden=!d;if(!d)return;
+ const left=d.cm===null?null:d.cm-holeDepth(hole);box.dataset.reached=String(left!==null&&left<=0);
+ box.textContent=drillTargetText(d)+(left===null?'':left>0?`，還差 ${left} cm`:'，已達到')+(d.surveyed?'':'。在「孔基本資料」填孔口海拔就會重算。');
+}
 function renderDrillingEditor(){
  const hole=drillingHole();if(!hole)return;
  renderDrillingSummary();renderBasicsLine(hole);
- for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay'],['drillingSurface','surface'],['drillingEndReason','endReason'],...HOLE_PICKS])if(document.activeElement!==$(id))$(id).value=hole[key];
+ for(const [id,key] of [['drillingHoleNo','holeNo'],['drillingSiteName','siteName'],['drillingWorkDay','workDay'],['drillingSurface','surface'],['drillingEndReason','endReason'],['drillingElevation','elevation'],...HOLE_PICKS])if(document.activeElement!==$(id))$(id).value=hole[key];
  renderHoleFacts();renderHolePicks();
  $('drillingDepth').textContent=hole.layers.length?`共 ${hole.layers.length} 層，目前深度 ${holeDepth(hole)} cm`:'尚無分層。';
+ renderDrillTarget();
  const list=$('drillingLayers');list.replaceChildren();
  hole.layers.forEach((l,i)=>{
   const item=text('li',''),head=text('div',''),range=text('strong',`${l.from}~${l.to} cm`),tools=text('div','');item.className='drilling-layer';item.dataset.editing=String(drillingForm.index===i);head.className='drilling-layer-head';tools.className='drilling-layer-tools';

@@ -38,7 +38,7 @@ export async function drillingDocx(holes,{photos=new Map()}={}){
    row(408,[cell(0,3,label('遺址名稱：'+hole.siteName)),cell(3,2,label('鑽探日期：'+drillingDate(hole.workDay)))]),
    row(348,[cell(0,3,label('孔    號：'+hole.holeNo)),cell(3,2,label('座標：E　　　　×N　　　　m'))]),
    row(360,[cell(0,3,label(`地表下鑽探深度：${holeDepth(hole)}cm`)),cell(3,2,label('地下水位：'+(hole.groundwater||'　　')))]),
-   row(336,[cell(0,3,label('標準高：　　m')),cell(3,2,label('海拔高度：　　m'))]),
+   row(336,[cell(0,3,label('標準高：　　m')),cell(3,2,label(`海拔高度：${hole.elevation||'　　'}m`))]),
    // 天氣、鑽具（老闆 12-07）：模板沒有這列，加在高程下方。
    row(336,[cell(0,3,label('鑽具：'+hole.tool)),cell(3,2,label('天氣：'+hole.weather))]),
    row(20,[cell(0,1,label('地表下深度（cm）',{jc:'center'})),cell(1,1,label('土色',{jc:'center'})),cell(2,2,label('土質',{jc:'center'})),cell(4,1,label('備註',{jc:'center'}),{center:true})]),

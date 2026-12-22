@@ -19,28 +19,45 @@ function csvRows(text){
  row.push(cell.trim());rows.push(row);return rows;
 }
 const numberOf=s=>/^\d+(\.\d+)?$/.test(s)?Number(s):NaN;
+// Optional columns, found by header only: 孔口海拔 (surveyed ground, m)、目標海拔 (m)、建議深度 (cm, used until the ground is surveyed).
+const EXTRA=[['elevation',/孔口海拔/],['target',/目標海拔/],['depth',/建議深度/]];
 // Column order is free. The hole number is the 「孔號／編號」 column when a header names one, otherwise the first other filled cell.
 export function parsePlan(text){
  if(typeof text!=='string'||text.startsWith('PK')||text.includes('\u0000'))fail('這不是 CSV 檔。Excel 請先另存成 CSV；kmz 不能直接匯入');
- const points=[],seen=new Map();let noColumn=-1;
+ const points=[],seen=new Map();let noColumn=-1,extra=[];
  for(const [i,row] of csvRows(text.replace(/^\uFEFF/,'')).entries()){
   if(row.every(c=>!c))continue;
   const values=row.map(numberOf),xi=values.findIndex(isX),yi=values.findIndex(isY),line=`第 ${i+1} 列`;
-  if(xi<0||yi<0){if(points.length||noColumn>=0||values.some(Number.isFinite))fail(`${line}讀不到座標；需要 TWD97 的東距與北距（公尺）`);noColumn=row.findIndex(c=>/孔號|孔位|編號|hole/i.test(c));continue;}
+  if(xi<0||yi<0){if(points.length||noColumn>=0||values.some(Number.isFinite))fail(`${line}讀不到座標；需要 TWD97 的東距與北距（公尺）`);noColumn=row.findIndex(c=>/孔號|孔位|編號|hole/i.test(c));extra=EXTRA.map(([key,name])=>[key,row.findIndex(c=>name.test(c))]).filter(([,j])=>j>=0);continue;}
   const no=noColumn>=0?row[noColumn]:row.find((c,j)=>c&&j!==xi&&j!==yi);
   if(!no)fail(`${line}沒有孔號`);if(no.length>20)fail(`${line}的孔號太長`);
   const key=holeKey(no);if(seen.has(key))fail(`${line}的孔號 ${no} 和 ${seen.get(key)} 重複`);seen.set(key,no);
-  points.push({no,x:values[xi],y:values[yi]});if(points.length>MAX_POINTS)fail(`孔位超過 ${MAX_POINTS} 個`);
+  const point={no,x:values[xi],y:values[yi]};
+  for(const [name,j] of extra)if(row[j]){if(!Number.isFinite(values[j]))fail(`${line}的${{elevation:'孔口海拔',target:'目標海拔',depth:'建議深度'}[name]}不是數字`);point[name]=values[j];}
+  points.push(point);if(points.length>MAX_POINTS)fail(`孔位超過 ${MAX_POINTS} 個`);
  }
  return points.length?points:fail('檔案裡沒有孔位');
 }
-export const storePlan=({name,importedAt,points})=>JSON.stringify({version:1,name,importedAt,points:points.map(p=>[p.no,p.x,p.y])});
+export const storePlan=({name,importedAt,points})=>JSON.stringify({version:1,name,importedAt,points:points.map(p=>EXTRA.some(([key])=>p[key]!==undefined)?[p.no,p.x,p.y,...EXTRA.map(([key])=>p[key]??null)]:[p.no,p.x,p.y])});
 // Anything unreadable is no plan: the CSV can be imported again.
 export function readPlan(json){
  try{
-  const d=JSON.parse(json),points=d.points.map(([no,x,y])=>({no,x,y}));
+  const d=JSON.parse(json),points=d.points.map(([no,x,y,...more])=>({no,x,y,...Object.fromEntries(EXTRA.map(([key],i)=>[key,more[i]]).filter(([,v])=>Number.isFinite(v)))}));
   return d.version===1&&typeof d.name==='string'&&Number.isFinite(d.importedAt)&&points.length&&points.every(p=>typeof p.no==='string'&&p.no&&isX(p.x)&&isY(p.y))?{name:d.name,importedAt:d.importedAt,points}:null;
  }catch{return null;}
+}
+
+// How deep to drill: down to the target elevation, rounded up to the auger's 10 cm. The elevation typed on the hole wins over
+// the plan's; with neither, the plan's own cautious depth. An impossible depth is a wrong elevation (GNSS ellipsoidal height reads about 20 m high here).
+export function drillDepth(point,typed=''){
+ if(!point)return null;
+ const entered=String(typed??'').normalize('NFKC').trim(),value=entered?Number(entered):point.elevation;
+ if(entered||value!==undefined){
+  if(!Number.isFinite(point.target))return null;
+  const cm=Math.ceil((value-point.target)*10-1e-6)*10;
+  return cm>0&&cm<=500?{cm,surveyed:true}:{cm:null,surveyed:true};
+ }
+ return Number.isFinite(point.depth)?{cm:point.depth,surveyed:false}:null;
 }
 
 // WGS84 → TWD97 TM2 (central meridian 121°, GRS80). The two datums agree far closer than a phone fix does.

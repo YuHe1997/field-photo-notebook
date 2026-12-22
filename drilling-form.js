@@ -87,7 +87,7 @@ export function validateHole(raw){
  if(!Array.isArray(raw.layers))fail('分層格式無效');
  if(!HOLE_STATUSES.includes(raw.status))fail('孔狀態格式無效');
  for(const key of ['createdAt','updatedAt'])if(!Number.isFinite(raw[key]))fail('時間格式無效');
- return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),weather:holeFact(raw.weather,'天氣'),tool:holeFact(raw.tool,'鑽具'),groundwater:holeFact(raw.groundwater,'地下水位'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,surfacePhotoIds:checkPhotoIds(raw.surfacePhotoIds??[],'地表照'),corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
+ return {id,projectId:text(raw.projectId,100,'專案'),holeNo:text(raw.holeNo,20,'孔號'),workDay:raw.workDay,siteName:text(raw.siteName,100,'遺址名稱'),surface:holeFact(raw.surface,'地表現況'),endReason:holeFact(raw.endReason,'終孔原因'),weather:holeFact(raw.weather,'天氣'),tool:holeFact(raw.tool,'鑽具'),groundwater:holeFact(raw.groundwater,'地下水位'),elevation:holeFact(raw.elevation,'孔口海拔'),layers:deriveLayers(raw.layers.map(checkLayer)),status:raw.status,surfacePhotoIds:checkPhotoIds(raw.surfacePhotoIds??[],'地表照'),corePhotoIds:checkCorePhotos(raw),createdAt:raw.createdAt,updatedAt:raw.updatedAt};
 }
 // Holes from a TAR backup: every one valid and new, or the restore writes nothing. A backup without the field (older than Release 58) restores no holes.
 export function restoreHoles(incoming,{localIds,photoIds,projectIds}){
