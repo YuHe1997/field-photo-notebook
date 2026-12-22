@@ -13,7 +13,7 @@ import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
 import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,STRATA_SUMMARY_DB} from './nanke-work-suggest.js';
 import {factChecklist,acceptHint,insertCoordinates} from './nanke-work-facts.js';
-import {drillFactChecklist} from './drilling-facts.js';
+import {drillFactChecklist,layerPresets,composeLayerNote} from './drilling-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 import {SUPPORTED_PAGES,ANCHORS,chipQuads,sampleChips,soilBoxMin,soilBoxOk,SOIL_BOX_MESSAGE,soilCells,sampleSoil,matchSoil,insideImage,linearToLab,linearToHex,logEntry,appendLog,parseLog,logStats} from './soil-match.js';
 const PROJECT_KEY='field-photo-notebook-project';
@@ -1213,6 +1213,8 @@ function buildDrillingUI(){
  const layers=document.createElement('fieldset');layers.append(text('legend','分層'),el('p','drillingDepth'),el('ol','drillingLayers'));form.append(layers);
  const layerForm=el('fieldset','drillingLayerForm');layerForm.append(el('legend','drillingLayerLegend','新增一層'),el('p','drillingLayerStart'));form.append(layerForm);
  const copy=el('div','drillingCopyRow','','drilling-copy-row');copy.append(button('drillingCopyAbove','複製上一層',()=>copyLayerFrom('above')),button('drillingCopyPrevHole','複製上一孔同層',()=>copyLayerFrom('previousHole')));layerForm.append(copy);
+ // 本案常見土層（老闆 12-22）：點一下帶入土色、土質和一段描述；再點一次換一種說法。
+ const presetRow=el('div','drillingPresetRow','','drilling-preset-row');presetRow.append(el('p','','本案常見土層（再點一次換說法）','drilling-preset-title'),el('div','drillingPresetChips','','drilling-chips drilling-chips-scroll'));layerForm.append(presetRow);
  const to=field(layerForm,'drillingLayerTo','底部深度（cm）');to.inputMode='numeric';to.pattern='[0-9]*';to.enterKeyHint='done';to.autocomplete='off';
  to.parentElement.className='drilling-depth-field';to.addEventListener('input',()=>{drillingForm.to=to.value;saveLayerDraft();});
  to.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();to.blur();}});
@@ -1487,6 +1489,12 @@ function renderHolePhotos(hole,kind){
 }
 function colorSwatch(color){const s=text('span','');s.className='drilling-swatch';const chip=munsellChip(color.notation);if(chip)s.style.background=chip.rgb;else s.dataset.unknown='true';s.setAttribute('aria-hidden','true');return s;}
 function chipButton(label,pressed,onclick){const b=text('button',label);b.type='button';b.className='drilling-chip';b.setAttribute('aria-pressed',String(pressed));b.onclick=onclick;return b;}
+function applyLayerPreset(p){
+ const f=drillingForm,note=composeLayerNote(p,{avoid:drillingPresetNote});
+ f.color=p.color;f.soil=p.soil;f.otherSoil=false;
+ if(note&&(!f.note.trim()||f.note===drillingPresetNote||confirm('用這個土層的描述取代目前已寫的備註？')))f.note=drillingPresetNote=note;
+ saveLayerDraft();renderLayerForm();drillingSay(`已帶入 ${p.color.notation} ${p.soil}；再點一次換一種說法，也可以直接改字`);
+}
 function renderLayerForm(){
  const hole=drillingHole(),f=drillingForm,editing=f.index!==null,{from,max}=layerRange(hole.layers,editing?f.index:hole.layers.length);
  $('drillingLayerLegend').textContent=(editing?`編輯第 ${f.index+1} 層`:`新增第 ${hole.layers.length+1} 層`)+` · 自 ${from} cm 起`;
@@ -1497,6 +1505,8 @@ function renderLayerForm(){
  $('drillingCopyAbove').hidden=!above;$('drillingCopyPrevHole').hidden=!prev?.layers[index];$('drillingCopyRow').hidden=!above&&!prev?.layers[index];
  if(prev)$('drillingCopyPrevHole').setAttribute('aria-label',`複製上一孔 ${holeName(prev)} 第 ${index+1} 層`);
  const update=()=>{saveLayerDraft();renderLayerForm();};
+ const presets=layerPresets(drillingHoles);$('drillingPresetRow').hidden=!presets.length;
+ $('drillingPresetChips').replaceChildren(...presets.map(p=>{const b=chipButton(`${p.color.notation} ${p.soil}・${p.count} 孔`,f.color?.notation===p.color.notation&&f.soil===p.soil,()=>applyLayerPreset(p));b.prepend(colorSwatch(p.color));b.title=colorText(p.color)+' '+p.soil;return b;}));
  const colors=choices(drillingHoles,'color').slice(0,6);if(f.color&&!colors.some(c=>c.notation===f.color.notation))colors.push(f.color);
  $('drillingColorChips').replaceChildren(...colors.map(c=>{const b=chipButton(c.notation,f.color?.notation===c.notation,()=>{f.color=f.color?.notation===c.notation?null:c;update();});b.title=colorText(c);b.setAttribute('aria-label',colorText(c));b.prepend(colorSwatch(c));return b;}),chipButton('色票…',false,openMunsell));
  $('drillingColorChipsTitle').textContent=f.color?'土色：'+colorText(f.color):'土色';
@@ -1847,7 +1857,7 @@ function makeSuggestChip(phrase,onclick){
  b.addEventListener('mousedown',e=>e.preventDefault());
  return b;
 }
-let drillingFactPick=null;
+let drillingFactPick=null,drillingPresetNote='';
 // 要素：✗＝還沒寫到、✓＝已寫到；兩種都能點開詞庫（老闆 12-21：點開後一直滑著選，連選好幾句），再點一次收起。
 function renderNoteFacts(){
  const box=$('drillingNoteFacts');if(!box)return null;

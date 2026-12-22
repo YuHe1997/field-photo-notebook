@@ -77,3 +77,49 @@ export function drillFactChecklist({note='',holes=[],limit=8}={}){
  };
  return {items,options};
 }
+
+// 本案常見土層（老闆 12-22：把這次工作具代表性的土層歸納出來，點一下帶入，每次描述略有不同）。
+// 從本機這個專案已記的層歸納，不寫死任何案子的資料（repo 是公開的）：同土色＋土質的層算一類，
+// 收集各孔備註裡能通用的短句，依要素分好；組描述時每個要素抽一句，所以每次說法不同但都是自己寫過的話。
+const PRESET_ORDER=['鬆緊','含水','結構','包含物','斑紋','遺物'];
+// 跟深度、上下層、當天天氣綁在一起的句子搬到別孔會失真，不收。
+const PRESET_CONTEXT=/上層|下層|上方|下方|同上|同樣|提高|增加|降低|轉為|轉變|轉黃|轉深|此孔|本孔|該孔|車道|前日|降雨|以下|以上|處有|處發現|公分|cm|整體/;
+const MUNSELL_IN_TEXT=/\d+(?:\.\d+)?(?:R|YR|Y|GY|G|BG|B|PB|P|RP|N)\s?\d+(?:\.\d+)?\/\d+/gi;
+export function presetClauses(note){
+ return String(note??'').split(/[，,。；;！!？?\n]+/).map(s=>s.trim().replace(/^(同時|此外|另有|另|也|並|且|而)/,'')).filter(s=>{
+  if(/^除了/.test(s)||s.length<3||s.length>30||PRESET_CONTEXT.test(s))return false;
+  return !/[0-9０-９]/.test(s.replace(MUNSELL_IN_TEXT,''));
+ });
+}
+// 判斷先後：斑紋（膠結、鐵錳）和夾雜物先認，否則「夾雜灰色黏土」會因「黏」被當成鬆緊。
+const PRESET_DETECT=['遺物','斑紋','包含物','含水','鬆緊','結構'];
+const MIXED_IN=/(夾雜|混雜|摻雜|夾有|混有).*(灰|砂|石|根|礫)/;
+const presetFacet=clause=>{
+ const bare=clause.replace(MUNSELL_IN_TEXT,'');
+ const key=!/膠結|鐵錳|斑/.test(bare)&&MIXED_IN.test(bare)?'包含物':PRESET_DETECT.find(k=>DRILL_FACTS.find(f=>f.key===k).has.test(bare));
+ // 遺物只收「未見…」這種通用說法；見到陶片要現場寫清楚。
+ return key==='遺物'&&!/未見/.test(clause)?null:key??null;
+};
+export function layerPresets(holes,{min=2}={}){
+ const groups=new Map();
+ for(const h of Array.isArray(holes)?holes:[])for(const l of h?.layers??[]){
+  const notation=l?.color?.notation,soil=String(l?.soil??'').trim();if(!notation||!soil)continue;
+  const key=notation+'|'+soil;let g=groups.get(key);
+  if(!g){g={key,color:l.color,soil,holes:new Set(),clauses:Object.fromEntries(PRESET_ORDER.map(k=>[k,[]]))};groups.set(key,g);}
+  g.holes.add(h.id);
+  for(const c of presetClauses(l.note)){const k=presetFacet(c);if(k&&!g.clauses[k].includes(c))g.clauses[k].push(c);}
+ }
+ return [...groups.values()].map(g=>({...g,count:g.holes.size,holes:undefined})).filter(g=>g.count>=min)
+  .sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
+}
+// 每個要素抽一句接起來；avoid＝上一次組出的句子，盡量不要一模一樣。
+export function composeLayerNote(preset,{random=Math.random,avoid=''}={}){
+ const pick=list=>list[Math.floor(random()*list.length)];
+ let note='';
+ for(let tries=0;tries<6;tries++){
+  const parts=PRESET_ORDER.map(k=>preset?.clauses?.[k]??[]).filter(l=>l.length).map(pick);
+  note=parts.length?parts.join('，')+'。':'';
+  if(note!==avoid)break;
+ }
+ return note;
+}
