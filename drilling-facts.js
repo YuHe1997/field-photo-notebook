@@ -179,8 +179,8 @@ export function composeLayerNote(preset,{random=Math.random,avoid=''}={}){
  return note;
 }
 // 一次列出幾種不同的描述讓人挑（老闆 12-22：想要更多選擇，由人審核）。組不出更多不同的說法就少列。
-export function layerNoteOptions(preset,{count=6,random=Math.random}={}){
- const notes=new Set();
- for(let tries=0;tries<count*8&&notes.size<count;tries++){const note=composeLayerNote(preset,{random});if(note)notes.add(note);}
+export function layerNoteOptions(preset,{count=12,random=Math.random,exclude=[]}={}){
+ const notes=new Set(),old=new Set(exclude);
+ for(let tries=0;tries<count*20&&notes.size<count;tries++){const note=composeLayerNote(preset,{random});if(note&&!old.has(note))notes.add(note);}
  return [...notes];
 }

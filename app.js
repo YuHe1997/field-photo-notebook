@@ -1214,7 +1214,7 @@ function buildDrillingUI(){
  const layerForm=el('fieldset','drillingLayerForm');layerForm.append(el('legend','drillingLayerLegend','新增一層'),el('p','drillingLayerStart'));form.append(layerForm);
  const copy=el('div','drillingCopyRow','','drilling-copy-row');copy.append(button('drillingCopyAbove','複製上一層',()=>copyLayerFrom('above')),button('drillingCopyPrevHole','複製上一孔同層',()=>copyLayerFrom('previousHole')));layerForm.append(copy);
  // 本案常見土層（老闆 12-22）：點一下帶入土色、土質和一段描述；再點一次換一種說法。
- const presetRow=el('div','drillingPresetRow','','drilling-preset-row');presetRow.append(el('p','','本案常見土層（再點一次換一批說法）','drilling-preset-title'),el('div','drillingPresetChips','','drilling-chips drilling-chips-scroll'),el('div','drillingPresetNotes','','drilling-preset-notes'));layerForm.append(presetRow);
+ const presetRow=el('div','drillingPresetRow','','drilling-preset-row');presetRow.append(el('p','','本案常見土層（點土層，再挑一種描述）','drilling-preset-title'),el('div','drillingPresetChips','','drilling-chips drilling-chips-scroll'),el('div','drillingPresetNotes','','drilling-preset-notes'),button('drillingPresetClose','收起描述',closePresetNotes));layerForm.append(presetRow);
  const to=field(layerForm,'drillingLayerTo','底部深度（cm）');to.inputMode='numeric';to.pattern='[0-9]*';to.enterKeyHint='done';to.autocomplete='off';
  to.parentElement.className='drilling-depth-field';to.addEventListener('input',()=>{drillingForm.to=to.value;saveLayerDraft();});
  to.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();to.blur();}});
@@ -1492,16 +1492,24 @@ function renderHolePhotos(hole,kind){
 }
 function colorSwatch(color){const s=text('span','');s.className='drilling-swatch';const chip=munsellChip(color.notation);if(chip)s.style.background=chip.rgb;else s.dataset.unknown='true';s.setAttribute('aria-hidden','true');return s;}
 function chipButton(label,pressed,onclick){const b=text('button',label);b.type='button';b.className='drilling-chip';b.setAttribute('aria-pressed',String(pressed));b.onclick=onclick;return b;}
+// 點土層＝帶入土色、土質並列出描述；點一種描述先問，確定才寫進備註並收合（老闆 12-22）。
 function applyLayerPreset(p){
- const f=drillingForm,notes=layerNoteOptions(p),note=notes.find(n=>n!==drillingPresetNote)??'';
+ const f=drillingForm,notes=layerNoteOptions(p);
  f.color=p.color;f.soil=p.soil;f.otherSoil=false;
- if(note&&(!f.note.trim()||f.note===drillingPresetNote||confirm('用這個土層的描述取代目前已寫的備註？')))f.note=drillingPresetNote=note;
- drillingPresetOptions={holeId:drillingOpenId,index:f.index,layers:drillingHole().layers.length,key:p.key,notes};
- saveLayerDraft();renderLayerForm();drillingSay(`已帶入 ${p.color.notation} ${p.soil}；下面可以挑別種說法，也可以直接改字`);
+ drillingPresetOptions=notes.length?{holeId:drillingOpenId,index:f.index,layers:drillingHole().layers.length,preset:p,notes,more:true}:null;
+ saveLayerDraft();renderLayerForm();$('drillingPresetNotes').scrollTop=0;
+ drillingSay(`已帶入 ${p.color.notation} ${p.soil}`+(notes.length?'；請從下面挑一種描述':'；這類土層還沒有可用的描述，請自己寫備註'));
 }
+function morePresetNotes(){
+ const o=drillingPresetOptions,more=layerNoteOptions(o.preset,{exclude:o.notes});
+ o.notes=[...o.notes,...more];o.more=more.length>0;renderLayerForm();
+}
+function closePresetNotes(){drillingPresetOptions=null;renderLayerForm();$('drillingPresetRow').scrollIntoView({block:'nearest'});}
 function choosePresetNote(note){
- const f=drillingForm;if(f.note.trim()&&f.note!==drillingPresetNote&&!confirm('用這個土層的描述取代目前已寫的備註？'))return;
- f.note=drillingPresetNote=note;saveLayerDraft();const box=$('drillingLayerNote');box.value=note;drillingNoteCaret=null;renderLayerForm();
+ const f=drillingForm,old=f.note.trim();
+ if(!confirm(`要用這段描述嗎？\n\n${note}`+(old&&old!==note?'\n\n會取代目前已寫的備註。':'')))return;
+ f.note=note;saveLayerDraft();$('drillingLayerNote').value=note;drillingNoteCaret=null;closePresetNotes();
+ drillingSay('已填入備註，可以直接改字');
 }
 function renderLayerForm(){
  const hole=drillingHole(),f=drillingForm,editing=f.index!==null,{from,max}=layerRange(hole.layers,editing?f.index:hole.layers.length);
@@ -1515,8 +1523,9 @@ function renderLayerForm(){
  const update=()=>{saveLayerDraft();renderLayerForm();};
  const presets=layerPresets(drillingHoles,{min:1}).slice(0,24);$('drillingPresetRow').hidden=!presets.length;
  $('drillingPresetChips').replaceChildren(...presets.map(p=>{const b=chipButton(`${p.color.notation} ${p.soil}・${p.count} 孔`,f.color?.notation===p.color.notation&&f.soil===p.soil,()=>applyLayerPreset(p));b.prepend(colorSwatch(p.color));b.title=colorText(p.color)+' '+p.soil;return b;}));
- const o=drillingPresetOptions,showNotes=o&&o.holeId===hole.id&&o.index===f.index&&o.layers===hole.layers.length&&presets.some(p=>p.key===o.key&&f.color?.notation===p.color.notation&&f.soil===p.soil);
- $('drillingPresetNotes').replaceChildren(...showNotes?o.notes.map(n=>chipButton(n,f.note===n,()=>choosePresetNote(n))):[]);
+ const o=drillingPresetOptions,showNotes=o&&o.holeId===hole.id&&o.index===f.index&&o.layers===hole.layers.length&&f.color?.notation===o.preset.color.notation&&f.soil===o.preset.soil;
+ const noteList=$('drillingPresetNotes'),noteTop=noteList.scrollTop;noteList.replaceChildren(...showNotes?[...o.notes.map(n=>chipButton(n,f.note===n,()=>choosePresetNote(n))),...o.more?[chipButton('再來更多說法',false,morePresetNotes)]:[text('p','沒有更多不同的說法了')]]:[]);noteList.scrollTop=noteTop;
+ $('drillingPresetClose').hidden=!showNotes;
  const colors=choices(drillingHoles,'color').slice(0,6);if(f.color&&!colors.some(c=>c.notation===f.color.notation))colors.push(f.color);
  $('drillingColorChips').replaceChildren(...colors.map(c=>{const b=chipButton(c.notation,f.color?.notation===c.notation,()=>{f.color=f.color?.notation===c.notation?null:c;update();});b.title=colorText(c);b.setAttribute('aria-label',colorText(c));b.prepend(colorSwatch(c));return b;}),chipButton('色票…',false,openMunsell));
  $('drillingColorChipsTitle').textContent=f.color?'土色：'+colorText(f.color):'土色';
@@ -1867,7 +1876,7 @@ function makeSuggestChip(phrase,onclick){
  b.addEventListener('mousedown',e=>e.preventDefault());
  return b;
 }
-let drillingFactPick=null,drillingPresetNote='',drillingPresetOptions=null;
+let drillingFactPick=null,drillingPresetOptions=null;
 // 要素：✗＝還沒寫到、✓＝已寫到；兩種都能點開詞庫（老闆 12-21：點開後一直滑著選，連選好幾句），再點一次收起。
 function renderNoteFacts(){
  const box=$('drillingNoteFacts');if(!box)return null;
