@@ -47,6 +47,14 @@ export function readPlan(json){
  }catch{return null;}
 }
 
+// The height read off the GNSS screen, typed or scanned (「H:28.621m」 is fine). Ground here is far below the geoid undulation,
+// so a value above it is an ellipsoidal height and gets it subtracted; a smaller one already is the elevation. Two numbers: no guess.
+export function readGnssHeight(raw,geoidM){
+ const numbers=String(raw??'').normalize('NFKC').match(/-?\d+(?:\.\d+)?/g);
+ if(numbers?.length!==1)return null;
+ const value=Number(numbers[0]),ellipsoidal=Number.isFinite(geoidM)&&value>geoidM;
+ return {value,ellipsoidal,elevation:Math.round((ellipsoidal?value-geoidM:value)*1000)/1000};
+}
 // How deep to drill: down to the target elevation, rounded up to the auger's 10 cm. The elevation typed on the hole wins over
 // the plan's; with neither, the plan's own cautious depth. An impossible depth is a wrong elevation (GNSS ellipsoidal height reads about 20 m high here).
 export function drillDepth(point,typed=''){

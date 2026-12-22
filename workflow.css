@@ -1173,7 +1173,7 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .plan-pick { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
 .plan-pick p { margin: 4px 0; font-size: 15px; }
 .plan-pick strong { font-size: 20px; }
-.drill-target { margin: 6px 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); font-size: 16px; line-height: 1.5; font-weight: 600; }
+.drill-target { white-space: pre-line; margin: 6px 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); font-size: 16px; line-height: 1.5; font-weight: 600; }
 #planOpen { width: 100%; min-height: 52px; margin-top: 8px; }
 #planLocate, #planImport { width: 100%; min-height: 52px; }
 .plan-find { display: flex; gap: 8px; margin: 10px 0; }
