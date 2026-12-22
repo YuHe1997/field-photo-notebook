@@ -72,12 +72,13 @@ export function readGnssHeight(raw,geoidM){
 }
 // How deep to drill: down to the target elevation, rounded up to the auger's 10 cm. The elevation typed on the hole wins over
 // the plan's; with neither, the plan's own cautious depth. An impossible depth is a wrong elevation (GNSS ellipsoidal height reads about 20 m high here).
-export function drillDepth(point,typed=''){
- if(!point)return null;
+// An older plan without a target column, or a hole that is not on the plan, uses the project's own target.
+export function drillDepth(point,typed='',projectTarget){
+ point??={};const target=point.target??projectTarget;
  const entered=String(typed??'').normalize('NFKC').trim(),value=entered?Number(entered):point.elevation;
  if(entered||value!==undefined){
-  if(!Number.isFinite(point.target))return null;
-  const cm=Math.ceil((value-point.target)*10-1e-6)*10;
+  if(!Number.isFinite(target))return null;
+  const cm=Math.ceil((value-target)*10-1e-6)*10;
   return cm>0&&cm<=500?{cm,surveyed:true}:{cm:null,surveyed:true};
  }
  return Number.isFinite(point.depth)?{cm:point.depth,surveyed:false}:null;

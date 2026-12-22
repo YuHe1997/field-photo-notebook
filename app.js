@@ -1414,7 +1414,7 @@ function renderPlan(){
  planGoal=planMe?points.find(p=>p.no===planSelected)??nearestPoint(planFilter==='all'?points.filter(p=>p.state==='todo'):shown,planMe):null;drillMap.setTarget(planGoal?.no??null);renderPlanGuide();
  const box=$('planPick'),point=points.find(p=>p.no===planSelected);
  if(!point){box.replaceChildren(text('p','點圖上的孔，可以看孔號、座標和進度。'));return;}
- const depth=drillDepth(point,point.hole?.elevation);
+ const depth=drillDepth(point,point.hole?.elevation,projectInfo(currentProject).targetM);
  const go=text('button',point.hole?'打開這孔的紀錄':`開 ${point.no} 的鑽探紀錄`);go.type='button';go.id='planOpen';
  go.onclick=()=>{if(point.hole)openDrillingHole(point.hole.id);else runDrilling(()=>openNewHole(point.no));};
  box.replaceChildren(text('strong',`${point.no} · ${PLAN_STATES[point.state]}${point.hole?isSurveyed(point.hole,point)?' · 已打點':' · 缺打點':''}`),...depth?[text('p',drillTargetText(depth))]:[],text('p',`東距 ${point.x.toFixed(2)}　北距 ${point.y.toFixed(2)}（TWD97）`),...planMe?[text('p',`從你的位置往${directionTo(planMe,point)}方 ${Math.round(distanceTo(planMe,point))} 公尺`)]:[],go);
@@ -1593,7 +1593,7 @@ function gnssPlaceText(hole){
 function renderDrillTarget(){
  const hole=drillingHole(),box=$('drillingTarget');if(!hole)return;
  const result=$('drillingGnssResult'),typed=hole.gnss||hole.elevation,read=readGnssHeight(typed,projectInfo(currentProject).geoidM);
- const key=holeKey(hole.holeNo),d=key?drillDepth(drillPlan?.points.find(p=>holeKey(p.no)===key),hole.elevation):null;box.hidden=!d;
+ const key=holeKey(hole.holeNo),d=drillDepth(key?drillPlan?.points.find(p=>holeKey(p.no)===key):undefined,hole.elevation,projectInfo(currentProject).targetM);box.hidden=!d;
  const place=gnssPlaceText(hole);
  result.textContent=(place?place+'\n':'')+(!typed?place?'高度還沒填。':'填好會自動換算海拔和建議深度。不想打字就按「拍儀器螢幕」，會自動讀出座標和高度。'
   :!read?'讀不出高度，請只留一個數字，例如 28.62。'
