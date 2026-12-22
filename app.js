@@ -13,7 +13,7 @@ import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
 import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,STRATA_SUMMARY_DB} from './nanke-work-suggest.js';
 import {factChecklist,acceptHint,insertCoordinates} from './nanke-work-facts.js';
-import {drillFactChecklist,layerPresets,layerNoteOptions} from './drilling-facts.js';
+import {drillFactChecklist,layerPresets,layerNoteOptions,PRESET_WANTS} from './drilling-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 import {SUPPORTED_PAGES,ANCHORS,chipQuads,sampleChips,soilBoxMin,soilBoxOk,SOIL_BOX_MESSAGE,soilCells,sampleSoil,matchSoil,insideImage,linearToLab,linearToHex,logEntry,appendLog,parseLog,logStats} from './soil-match.js';
 const PROJECT_KEY='field-photo-notebook-project';
@@ -1247,7 +1247,7 @@ function buildDrillingUI(){
  const layerForm=el('fieldset','drillingLayerForm');layerForm.append(el('legend','drillingLayerLegend','新增一層'),el('p','drillingLayerStart'));form.append(layerForm);
  const copy=el('div','drillingCopyRow','','drilling-copy-row');copy.append(button('drillingCopyAbove','複製上一層',()=>copyLayerFrom('above')),button('drillingCopyPrevHole','複製上一孔同層',()=>copyLayerFrom('previousHole')));layerForm.append(copy);
  // 本案常見土層（老闆 12-22）：點一下帶入土色、土質和一段描述；再點一次換一種說法。
- const presetRow=el('div','drillingPresetRow','','drilling-preset-row');presetRow.append(el('p','','本案常見土層（點土層，再挑一種描述）','drilling-preset-title'),el('div','drillingPresetChips','','drilling-chips drilling-chips-scroll'),el('div','drillingPresetNotes','','drilling-preset-notes'),button('drillingPresetClose','收起描述',closePresetNotes));layerForm.append(presetRow);
+ const presetRow=el('div','drillingPresetRow','','drilling-preset-row');presetRow.append(el('p','','本案常見土層（點土層，再挑一種描述）','drilling-preset-title'),el('div','drillingPresetChips','','drilling-chips drilling-chips-scroll'),el('div','drillingPresetWants','','drilling-chips drilling-preset-wants'),el('div','drillingPresetNotes','','drilling-preset-notes'),button('drillingPresetClose','收起描述',closePresetNotes));layerForm.append(presetRow);
  const to=field(layerForm,'drillingLayerTo','底部深度（cm）');to.inputMode='numeric';to.pattern='[0-9]*';to.enterKeyHint='done';to.autocomplete='off';
  to.parentElement.className='drilling-depth-field';to.addEventListener('input',()=>{drillingForm.to=to.value;saveLayerDraft();});
  to.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();to.blur();}});
@@ -1442,7 +1442,7 @@ function startPlanCompass(){
 }
 function pickPlanPoint(no,reveal=false){planSelected=no;drillMap.select(no,{reveal});renderPlan();}
 function stopPlanLocation(){
- window.removeEventListener('deviceorientationabsolute',onPlanHeading);window.removeEventListener('deviceorientation',onPlanHeading);planHeading=null;planHeadingAt=0;planCompass=false;planGoal=null;drillMap.setHeading(null);
+ window.removeEventListener('deviceorientationabsolute',onPlanHeading);window.removeEventListener('deviceorientation',onPlanHeading);planHeading=null;planHeadingAt=0;planCompass=false;planGoal=null;drillMap?.setHeading(null);
  if(planWatch!==null)navigator.geolocation?.clearWatch(planWatch);const was=planWatch!==null||planMe;planWatch=null;planMe=null;
  if($('planLocate')){$('planLocate').textContent='顯示我的位置和方向';$('planGuide').hidden=true;drillMap.setTarget(null);if(was){drillMap.setPosition(null);renderPlan();}}
 }
@@ -1646,9 +1646,14 @@ function chipButton(label,pressed,onclick){const b=text('button',label);b.type='
 function applyLayerPreset(p){
  const f=drillingForm,notes=layerNoteOptions(p);
  f.color=p.color;f.soil=p.soil;f.otherSoil=false;
- drillingPresetOptions=notes.length?{holeId:drillingOpenId,index:f.index,layers:drillingHole().layers.length,preset:p,notes,more:true}:null;
+ drillingPresetOptions={holeId:drillingOpenId,index:f.index,layers:drillingHole().layers.length,preset:{...p,want:{}},notes,more:notes.length>0};
  saveLayerDraft();renderLayerForm();$('drillingPresetNotes').scrollTop=0;
- drillingSay(`已帶入 ${p.color.notation} ${p.soil}`+(notes.length?'；請從下面挑一種描述':'；這類土層還沒有可用的描述，請自己寫備註'));
+ drillingSay(`已帶入 ${p.color.notation} ${p.soil}`+(notes.length?'；請從下面挑一種描述':'；可點緊鬆、乾濕產生描述，或自己寫備註'));
+}
+// 換條件就整批重列；再點一次同一個＝取消。
+function wantPresetNotes(group,key){
+ const o=drillingPresetOptions,want={...o.preset.want};if(want[group]===key)delete want[group];else want[group]=key;
+ o.preset={...o.preset,want};o.notes=layerNoteOptions(o.preset);o.more=o.notes.length>0;renderLayerForm();$('drillingPresetNotes').scrollTop=0;
 }
 function morePresetNotes(){
  const o=drillingPresetOptions,more=layerNoteOptions(o.preset,{exclude:o.notes});
@@ -1674,6 +1679,7 @@ function renderLayerForm(){
  const presets=layerPresets(drillingHoles,{min:1}).slice(0,24);$('drillingPresetRow').hidden=!presets.length;
  $('drillingPresetChips').replaceChildren(...presets.map(p=>{const b=chipButton(`${p.color.notation} ${p.soil}・${p.count} 孔`,f.color?.notation===p.color.notation&&f.soil===p.soil,()=>applyLayerPreset(p));b.prepend(colorSwatch(p.color));b.title=colorText(p.color)+' '+p.soil;return b;}));
  const o=drillingPresetOptions,showNotes=o&&o.holeId===hole.id&&o.index===f.index&&o.layers===hole.layers.length&&f.color?.notation===o.preset.color.notation&&f.soil===o.preset.soil;
+ $('drillingPresetWants').hidden=!showNotes;$('drillingPresetWants').replaceChildren(...showNotes?PRESET_WANTS.flatMap(({group,options})=>options.map(([key,label])=>chipButton(label,o.preset.want[group]===key,()=>wantPresetNotes(group,key)))):[]);
  const noteList=$('drillingPresetNotes'),noteTop=noteList.scrollTop;noteList.replaceChildren(...showNotes?[...o.notes.map(n=>chipButton(n,f.note===n,()=>choosePresetNote(n))),...o.more?[chipButton('再來更多說法',false,morePresetNotes)]:[text('p','沒有更多不同的說法了')]]:[]);noteList.scrollTop=noteTop;
  $('drillingPresetClose').hidden=!showNotes;
  const colors=choices(drillingHoles,'color').slice(0,6);if(f.color&&!colors.some(c=>c.notation===f.color.notation))colors.push(f.color);

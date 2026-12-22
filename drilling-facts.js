@@ -13,7 +13,7 @@ import {choices} from './drilling-form.js';
 const fan=list=>Object.freeze(list.flatMap(expandPhrase));
 export const DRILL_FACTS=Object.freeze([
  {key:'鬆緊',facets:['鬆緊黏性'],has:/鬆|緊|實|硬|軟|黏|密度|結持|崩|可塑|成形|搓|壓實|壓密|阻力|結合力|成團/,
-  seeds:fan(['質地緊密','土質鬆軟','質地鬆散易崩','堅硬難以鑽進','黏性強','可塑性高',
+  seeds:fan(['質地緊密','土質疏鬆','土質鬆軟','質地鬆散易崩','堅硬難以鑽進','黏性強','可塑性高',
    '質地{極為/稍}緊密','質地緊實','土質硬實','質地極為硬實','土壤壓實難以下鑽','整體較爲鬆散','質地{稍/略為}鬆散','質地鬆散易碎',
    '輕捏即崩散','取出後易崩散','土質較軟','較上層{緊實/鬆散/硬實/鬆軟}','越往下越{緊實/鬆軟}',
    '{略帶/具}黏性','黏性{高/中等/低}','無黏性','黏性較上層{高/低}','越往下黏性越高',
@@ -118,7 +118,7 @@ export function layerPresets(holes,{min=2}={}){
 // 用詞依 USDA 野外土壤描述（結持性、構造、氧化還原斑紋）與台灣考古鑽探紀錄的慣用說法整理。
 export const PRESET_TRAITS=Object.freeze([
  {facet:'鬆緊',key:'緊實',group:'緊鬆',test:/緊密|緊實|硬實|壓實|堅硬|難以下鑽|密實/,pro:['質地緊密','土體緊實','結持性強，土體緊密','壓實程度高，鑽進阻力較大','質地硬實，不易以手剝開','土體密實，手壓不易變形','土體緊密堅實','結持緊實','土體壓密，孔隙少','質地密實，指壓不易下陷','土質緊實，需施力方能剝開','鑽進時阻力明顯']},
- {facet:'鬆緊',key:'鬆散',group:'緊鬆',test:/鬆散|鬆軟|易崩|易碎|崩散|崩解|疏鬆|密度不高|較軟/,pro:['土體鬆散','結持性弱，輕壓即碎散','質地疏鬆，易崩解','土體疏鬆，取出後易散落','質地鬆軟，手捏即碎','結構鬆散，不易成塊','土體鬆軟，指壓即下陷','顆粒間結合力弱，易散開','結持性低，取出後易崩落','土質疏鬆，鑽進容易']},
+ {facet:'鬆緊',key:'鬆散',group:'緊鬆',test:/鬆散|鬆軟|易崩|易碎|崩散|崩解|疏鬆|密度不高|較軟/,pro:['土質疏鬆','土體鬆散','結持性弱，輕壓即碎散','質地疏鬆，易崩解','土體疏鬆，取出後易散落','質地鬆軟，手捏即碎','結構鬆散，不易成塊','土體鬆軟，指壓即下陷','顆粒間結合力弱，易散開','結持性低，取出後易崩落','土質疏鬆，鑽進容易']},
  {facet:'鬆緊',key:'黏性',test:/黏/,pro:['具黏性','黏著性明顯','濕時具黏著感','黏性中等至強','手捏時黏手感明顯','土質帶黏性','具明顯黏著性','濕潤時易黏附於手指','略帶黏性','黏性中等','黏性強，鑽具上附著明顯']},
  {facet:'鬆緊',key:'可塑',test:/可塑|成形|搓/,pro:['可塑性高','濕時可塑性佳','可搓成細長土條而不斷裂','手捏可塑形，不易斷裂','具可塑性','可塑性中等','手捏可成形','可揉成團而不散','濕潤時可搓成土條']},
  {facet:'含水',key:'濕',group:'乾濕',test:/含水量高|含水量偏高|濕黏|濕軟|水分多|飽水|很濕/,pro:['含水量高','土體濕潤','呈潮濕狀態','含水量偏高，觸感濕黏','手捏可感明顯水分','土體潮濕','水分含量偏高','觸感濕潤','土質濕潤，手捏留有水痕','呈濕軟狀態']},
@@ -137,6 +137,11 @@ export const PRESET_TRAITS=Object.freeze([
 // 「未見砂粒…」「無根系」是說沒有，不能當成有這個特性（遺物的「未見」例外，那本身就是特性）。
 const NEGATED=/未見|未發現|無明顯|沒有|不含|^無/;
 const traitOf=(facet,clause)=>facet!=='遺物'&&NEGATED.test(clause)?null:PRESET_TRAITS.find(t=>t.facet===facet&&t.test.test(clause.replace(MUNSELL_IN_TEXT,'')));
+// 現場這一層可能和以前記的不同（老闆 12-22：5Y 4/2 沒有疏鬆、乾燥可選）：互斥組可以直接指定，指定的一定寫進描述。
+export const PRESET_WANTS=Object.freeze([
+ {group:'緊鬆',options:[['緊實','緊實'],['鬆散','疏鬆']]},
+ {group:'乾濕',options:[['乾','乾燥'],['微濕','微濕'],['濕','潮濕']]}
+]);
 // 一類土層某要素可用的「特性」：自己寫過的句子歸到特性下，再補上專業寫法；互斥組只留最常見的。
 export function presetTraits(preset,facet){
  const counts=new Map(),own=new Map(),loose=[];
@@ -147,8 +152,12 @@ export function presetTraits(preset,facet){
  }
  const best=new Map();
  for(const [t,n] of counts)if(t.group&&(!best.has(t.group)||n>counts.get(best.get(t.group))))best.set(t.group,t);
- const traits=[...counts.keys()].filter(t=>!t.group||best.get(t.group)===t).map(t=>({key:t.key,test:t.test,phrases:[...new Set([...own.get(t),...t.pro])]}));
- for(const c of loose)traits.push({key:c,test:null,phrases:[c]});
+ const want=preset?.want??{},asked=PRESET_TRAITS.filter(t=>t.facet===facet&&t.group&&want[t.group]===t.key);
+ for(const t of asked)best.set(t.group,t);
+ // 自己寫過的句子若講到相反的情形（指定疏鬆，句子卻寫硬實），這次不用。
+ const against=PRESET_TRAITS.filter(t=>t.group&&want[t.group]&&want[t.group]!==t.key),fits=c=>!against.some(t=>t.test.test(c));
+ const traits=[...asked,...[...counts.keys()].filter(t=>!asked.includes(t)&&(!t.group||best.get(t.group)===t))].map(t=>({key:t.key,test:t.test,asked:asked.includes(t),phrases:[...new Set([...(own.get(t)??[]).filter(fits),...t.pro])]}));
+ for(const c of loose.filter(fits))traits.push({key:c,test:null,phrases:[c]});
  return traits;
 }
 // 每個要素取幾個特性：鬆緊、包含物可寫兩件事，其他一件。
@@ -164,7 +173,7 @@ export function composeLayerNote(preset,{random=Math.random,avoid=''}={}){
    const traits=presetTraits(preset,facet);if(!traits.length)continue;
    // 去重只在同一要素內：「灰色黏土」是包含物，不能因為前面講過黏性就被擋掉。
    const mine=[],covered=[];let taken=0;
-   for(const t of shuffle(traits)){
+   for(const t of shuffle(traits).sort((a,b)=>Number(b.asked??false)-Number(a.asked??false))){
     if(taken>=PRESET_PER_FACET[facet])break;
     // 前面抽到的句子已經講到這個特性（例如「硬實具黏性」已含黏性），就不再重複。
     if(t.test&&mine.some(p=>t.test.test(p)))continue;
