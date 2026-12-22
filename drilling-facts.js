@@ -112,12 +112,67 @@ export function layerPresets(holes,{min=2}={}){
  return [...groups.values()].map(g=>({...g,count:g.holes.size,holes:undefined})).filter(g=>g.count>=min)
   .sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
 }
-// 每個要素抽一句接起來；avoid＝上一次組出的句子，盡量不要一模一樣。
+// 專業片語庫（老闆 12-22：快捷土層要更多元、更專業，不只自己寫過的話）。
+// 每個「特性」有偵測用詞和一組同義的專業寫法；一類土層的句子裡出現哪些特性，才會用那些特性的寫法，
+// 不會憑空加上沒觀察到的東西。同一組互斥的特性（緊實／鬆散、濕／微濕／乾）只取這類土層裡出現最多次的那個。
+// 用詞依 USDA 野外土壤描述（結持性、構造、氧化還原斑紋）與台灣考古鑽探紀錄的慣用說法整理。
+export const PRESET_TRAITS=Object.freeze([
+ {facet:'鬆緊',key:'緊實',group:'緊鬆',test:/緊密|緊實|硬實|壓實|堅硬|難以下鑽|密實/,pro:['質地緊密','土體緊實','結持性強，土體緊密','壓實程度高，鑽進阻力較大','質地硬實，不易以手剝開','土體密實，手壓不易變形']},
+ {facet:'鬆緊',key:'鬆散',group:'緊鬆',test:/鬆散|鬆軟|易崩|易碎|崩散|崩解|疏鬆|密度不高|較軟/,pro:['土體鬆散','結持性弱，輕壓即碎散','質地疏鬆，易崩解','土體疏鬆，取出後易散落','質地鬆軟，手捏即碎']},
+ {facet:'鬆緊',key:'黏性',test:/黏/,pro:['具黏性','黏著性明顯','濕時具黏著感','黏性中等至強','手捏時黏手感明顯']},
+ {facet:'鬆緊',key:'可塑',test:/可塑|成形|搓/,pro:['可塑性高','濕時可塑性佳','可搓成細長土條而不斷裂','手捏可塑形，不易斷裂']},
+ {facet:'含水',key:'濕',group:'乾濕',test:/含水量高|含水量偏高|濕黏|濕軟|水分多|飽水|很濕/,pro:['含水量高','土體濕潤','呈潮濕狀態','含水量偏高，觸感濕黏','手捏可感明顯水分']},
+ {facet:'含水',key:'微濕',group:'乾濕',test:/些微水氣|微濕|略為潮濕|稍高|略高|微潮|潮濕/,pro:['略具濕度','呈微濕狀態','帶有些許水分','觸感微潮','含水量中等，略帶濕潤']},
+ {facet:'含水',key:'乾',group:'乾濕',test:/乾燥|含水量低|較低|偏乾|稍乾|乾硬/,pro:['含水量低','土體偏乾','呈乾燥至微潤狀態','觸感乾爽，含水量少']},
+ {facet:'結構',key:'團粒',test:/團粒/,pro:['團粒結構發育明顯','具團粒狀構造','可見細小團粒','團粒結構清晰','土壤呈團粒狀，粒間孔隙明顯']},
+ {facet:'結構',key:'塊狀',test:/塊狀|團塊/,pro:['呈塊狀構造','具次角塊狀構造','土塊呈塊狀剝離','取出時呈塊狀','團塊構造明顯']},
+ {facet:'結構',key:'均勻',test:/均勻|均一|細緻|均質/,pro:['顆粒均勻細緻','粒徑均一','質地均質','粒徑一致，淘選良好','組成均勻，未見明顯分選']},
+ {facet:'包含物',key:'根系',test:/根/,pro:['可見零星植物細根','含少量植物根系','偶見植物根痕','零星分布細小根系']},
+ {facet:'包含物',key:'碎石',test:/碎石|礫|小石/,pro:['偶夾細小碎石','夾少量細礫','零星分布細小礫石','夾雜粒徑細小之碎石']},
+ {facet:'包含物',key:'砂',test:/砂粒|粉砂|粗砂|細砂/,pro:['夾少量細砂粒','含些許細砂','夾雜乾燥粉砂團塊','局部可見細砂顆粒']},
+ {facet:'包含物',key:'灰黏土',test:/灰色黏土|灰土|灰色/,pro:['零星夾雜灰色黏土塊','偶見灰色黏土團塊混入','局部混雜灰色黏土斑塊','夾有少量灰色黏土']},
+ {facet:'斑紋',key:'鐵錳',test:/膠結|鐵錳|斑/,pro:['可見鐵錳氧化斑紋','散布紅褐、黑褐色鐵錳斑點','具紅褐色氧化鐵斑與黑褐色錳斑','鐵錳斑點零星分布，土色略顯斑駁','氧化還原斑紋明顯','可見鐵錳膠結物，使土色斑駁']},
+ {facet:'遺物',key:'未見',test:/未見/,pro:['未見史前遺物','未見文化遺留','未發現人工遺物','未見陶片、炭屑等文化遺留']}
+].map(Object.freeze));
+// 「未見砂粒…」「無根系」是說沒有，不能當成有這個特性（遺物的「未見」例外，那本身就是特性）。
+const NEGATED=/未見|未發現|無明顯|沒有|不含|^無/;
+const traitOf=(facet,clause)=>facet!=='遺物'&&NEGATED.test(clause)?null:PRESET_TRAITS.find(t=>t.facet===facet&&t.test.test(clause.replace(MUNSELL_IN_TEXT,'')));
+// 一類土層某要素可用的「特性」：自己寫過的句子歸到特性下，再補上專業寫法；互斥組只留最常見的。
+export function presetTraits(preset,facet){
+ const counts=new Map(),own=new Map(),loose=[];
+ for(const c of preset?.clauses?.[facet]??[]){
+  const t=traitOf(facet,c);
+  if(!t){loose.push(c);continue;}
+  counts.set(t,(counts.get(t)??0)+1);own.set(t,[...(own.get(t)??[]),c]);
+ }
+ const best=new Map();
+ for(const [t,n] of counts)if(t.group&&(!best.has(t.group)||n>counts.get(best.get(t.group))))best.set(t.group,t);
+ const traits=[...counts.keys()].filter(t=>!t.group||best.get(t.group)===t).map(t=>({key:t.key,test:t.test,phrases:[...new Set([...own.get(t),...t.pro])]}));
+ for(const c of loose)traits.push({key:c,test:null,phrases:[c]});
+ return traits;
+}
+// 每個要素取幾個特性：鬆緊、包含物可寫兩件事，其他一件。
+const PRESET_PER_FACET={鬆緊:2,含水:1,結構:1,包含物:2,斑紋:1,遺物:1};
+// 組描述：每個要素挑特性、每個特性抽一種說法（自己的或專業的），依序接起來；avoid＝上一次組出的句子。
 export function composeLayerNote(preset,{random=Math.random,avoid=''}={}){
  const pick=list=>list[Math.floor(random()*list.length)];
+ const shuffle=list=>{const a=[...list];for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  let note='';
  for(let tries=0;tries<6;tries++){
-  const parts=PRESET_ORDER.map(k=>preset?.clauses?.[k]??[]).filter(l=>l.length).map(pick);
+  const parts=[];
+  for(const facet of PRESET_ORDER){
+   const traits=presetTraits(preset,facet);if(!traits.length)continue;
+   // 去重只在同一要素內：「灰色黏土」是包含物，不能因為前面講過黏性就被擋掉。
+   const mine=[],covered=[];let taken=0;
+   for(const t of shuffle(traits)){
+    if(taken>=PRESET_PER_FACET[facet])break;
+    // 前面抽到的句子已經講到這個特性（例如「硬實具黏性」已含黏性），就不再重複。
+    if(t.test&&mine.some(p=>t.test.test(p)))continue;
+    // 反過來也一樣：這句不能又帶到前面已講過的特性（「黏著性明顯」之後不要再抽「硬實具黏性」）。
+    const fresh=t.phrases.filter(ph=>!covered.some(re=>re.test(ph)));if(!fresh.length)continue;
+    const phrase=pick(fresh);mine.push(phrase);parts.push(phrase);if(t.test)covered.push(t.test);taken++;
+   }
+  }
   note=parts.length?parts.join('，')+'。':'';
   if(note!==avoid)break;
  }
