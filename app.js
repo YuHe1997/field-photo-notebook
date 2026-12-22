@@ -7,13 +7,13 @@ import {shanhuaDocx} from './shanhua-docx.js';
 import {getShanhuaFile,saveShanhuaFile,removeShanhuaFile} from './shanhua-store.js';
 import {PROJECTS,PROJECT_KINDS,projectsOfKind,usesGroups,projectTabs,ALL_TABS,DEFAULT_PROJECT,projectOf,projectInfo,projectKey,daysKey,monitoringDraftKey,backupRecord,restoreProjectRecords,numberIdentity} from './projects.js';
 import {getHoles,getAllHoles,addHoles,putHole,deleteHole} from './drilling-store.js';
-import {newHole,nextHoleNo,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,recentSoils,previousHole,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,holePhotoIds,holePhotoFileStems} from './drilling-form.js';
+import {newHole,nextFreeHoleNo,layerPending,validateHole,restoreHoles,holeDepth,layerRange,putLayer,removeLayer,parseDepth,choices,recentSoils,previousHole,holesCsv,sortHoles,duplicateHoleNos,colorText,backupMark,parseBackupMark,backupGap,lastWorkedHole,holePhotoIds,holePhotoFileStems} from './drilling-form.js';
 import {drillingDocx} from './drilling-docx.js';
 import {SLOT,SEED_CATEGORIES,firstSlot,insertPhrase} from './drilling-phrases.js';
 import {suggestNotes,suggestFact,followDepth,acceptSuggestion,rephrase,detailHints,replaceRange,isTypingFragment} from './drilling-suggest.js';
 import {suggestWork,acceptWork,nextBlank,carryOver,previousFilledDay,STRATA_DB,STRATA_SUMMARY_DB} from './nanke-work-suggest.js';
 import {factChecklist,acceptHint,insertCoordinates} from './nanke-work-facts.js';
-import {drillFactChecklist,layerPresets,composeLayerNote} from './drilling-facts.js';
+import {drillFactChecklist,layerPresets,layerNoteOptions} from './drilling-facts.js';
 import {MUNSELL_PAGES,munsellChip,munsellPageOf} from './munsell.js';
 import {SUPPORTED_PAGES,ANCHORS,chipQuads,sampleChips,soilBoxMin,soilBoxOk,SOIL_BOX_MESSAGE,soilCells,sampleSoil,matchSoil,insideImage,linearToLab,linearToHex,logEntry,appendLog,parseLog,logStats} from './soil-match.js';
 const PROJECT_KEY='field-photo-notebook-project';
@@ -1214,7 +1214,7 @@ function buildDrillingUI(){
  const layerForm=el('fieldset','drillingLayerForm');layerForm.append(el('legend','drillingLayerLegend','新增一層'),el('p','drillingLayerStart'));form.append(layerForm);
  const copy=el('div','drillingCopyRow','','drilling-copy-row');copy.append(button('drillingCopyAbove','複製上一層',()=>copyLayerFrom('above')),button('drillingCopyPrevHole','複製上一孔同層',()=>copyLayerFrom('previousHole')));layerForm.append(copy);
  // 本案常見土層（老闆 12-22）：點一下帶入土色、土質和一段描述；再點一次換一種說法。
- const presetRow=el('div','drillingPresetRow','','drilling-preset-row');presetRow.append(el('p','','本案常見土層（再點一次換說法）','drilling-preset-title'),el('div','drillingPresetChips','','drilling-chips drilling-chips-scroll'));layerForm.append(presetRow);
+ const presetRow=el('div','drillingPresetRow','','drilling-preset-row');presetRow.append(el('p','','本案常見土層（再點一次換一批說法）','drilling-preset-title'),el('div','drillingPresetChips','','drilling-chips drilling-chips-scroll'),el('div','drillingPresetNotes','','drilling-preset-notes'));layerForm.append(presetRow);
  const to=field(layerForm,'drillingLayerTo','底部深度（cm）');to.inputMode='numeric';to.pattern='[0-9]*';to.enterKeyHint='done';to.autocomplete='off';
  to.parentElement.className='drilling-depth-field';to.addEventListener('input',()=>{drillingForm.to=to.value;saveLayerDraft();});
  to.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();to.blur();}});
@@ -1405,11 +1405,12 @@ async function runDrilling(action){
  finally{drillingWorking=false;$('drillingMonitoring').classList.remove('is-working');}
 }
 async function openNewHole(plannedNo){
+ await settleLayerDraft('開新孔');finishHole();
  // 老闆 12-22：忘了開始新一天就開孔。工作日不是今天時先問；取消＝照舊記在原工作日（補登舊資料時用）。
  const today=localDay();
  if(activeDay!==today&&confirm(`工作日還是 ${activeDay}，今天是 ${today}。\n按「確定」：先開始新一天（${today}）再開孔。\n按「取消」：照舊記在 ${activeDay}。`)){await changeDay(today);if(activeDay!==today)return;}
  const last=[...drillingHoles].sort((a,b)=>a.createdAt-b.createdAt).at(-1);
- const hole=newHole({id:crypto.randomUUID(),projectId:currentProject,holeNo:plannedNo??(last?nextHoleNo(last.holeNo):drillPlan?.points[0].no??'A01'),workDay:activeDay,siteName:readOptionalSetting(projectKey(DRILLING_SITE_KEY,currentProject))||'',tool:last?.tool??'',weather:last?.workDay===activeDay?last.weather:'',now:Date.now()});
+ const hole=newHole({id:crypto.randomUUID(),projectId:currentProject,holeNo:plannedNo??(last?nextFreeHoleNo(last.holeNo,drillingHoles):drillPlan?.points[0].no??'A01'),workDay:activeDay,siteName:readOptionalSetting(projectKey(DRILLING_SITE_KEY,currentProject))||'',tool:last?.tool??'',weather:last?.workDay===activeDay?last.weather:'',now:Date.now()});
  await saveDrillingHole(hole);openDrillingHole(hole.id);drillingSay(`已開新孔 ${holeName(hole)}；輸入第一層的底部深度`);
 }
 function readLayerDraft(id){
@@ -1432,13 +1433,14 @@ function openDrillingHole(id,{scroll=true}={}){
  $('drillingBasics').open=!hole.layers.length;renderDrilling();$('drillingStatus').textContent='';if(scroll){tab('monitoring');$(hole.layers.length?'drillingLayerForm':'drillingEditor').scrollIntoView({block:'start'});}
 }
 function closeDrillingHole(){
+ finishHole();
  drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';try{safeGetLocalStorage()?.removeItem(projectKey(DRILLING_OPEN_KEY,currentProject));}catch{}
  renderDrilling();tab('holes');window.scrollTo(0,0);
 }
 function renderDrilling(){if(!$('drillingMonitoring'))return;const open=!!drillingHole();const last=lastWorkedHole(drillingHoles);$('drillingStart').hidden=open;$('drillingEditor').hidden=!open;$('drillingResume').hidden=!last;if(last)$('drillingResume').textContent=`繼續上一孔 ${holeName(last)}`;renderPlan();renderDrillingList();renderDrillingEditor();renderDrillingExport();renderDrillingBackup();}
 function renderDrillingList(){
  const holes=sortHoles(drillingHoles),dup=duplicateHoleNos(holes);
- const key=JSON.stringify(holes.map(h=>[h.id,h.holeNo,h.workDay,h.status,holeDepth(h),h.layers.length,representativePhoto(h)??null]));
+ const key=JSON.stringify(holes.map(h=>[h.id,h.holeNo,h.workDay,h.status,holeDepth(h),h.layers.length,representativePhoto(h)??null,holeDraftPending(h)]));
  if(key===drillingListKey)return;drillingListKey=key;
  releaseImages('drilling');const list=$('drillingHoleList');list.replaceChildren();
  if(!holes.length)list.append(text('p','尚未開孔。按「開新孔」開始第一孔。'));
@@ -1447,6 +1449,7 @@ function renderDrillingList(){
   const lead=representativePhoto(h),thumb=lead?photoImage(lead,'drilling'):text('span','尚無土芯照');thumb.classList.add('drilling-thumb');
   const info=text('span',''),state=text('span',h.status==='done'?'完成':'鑽探中');info.className='drilling-hole-info';state.className='drilling-state';state.dataset.status=h.status;
   info.append(text('strong',holeName(h)),state,text('span',`${h.workDay} · 深度 ${holeDepth(h)} cm · ${h.layers.length} 層`));
+  if(holeDraftPending(h))info.append(Object.assign(text('span','有一層填了沒加入'),{className:'drilling-warn'}));
   if(dup.has(h.holeNo.trim()))info.append(Object.assign(text('span','孔號重複'),{className:'drilling-warn'}));
   card.append(thumb,info);card.onclick=()=>openDrillingHole(h.id);list.append(card);
  }
@@ -1490,10 +1493,15 @@ function renderHolePhotos(hole,kind){
 function colorSwatch(color){const s=text('span','');s.className='drilling-swatch';const chip=munsellChip(color.notation);if(chip)s.style.background=chip.rgb;else s.dataset.unknown='true';s.setAttribute('aria-hidden','true');return s;}
 function chipButton(label,pressed,onclick){const b=text('button',label);b.type='button';b.className='drilling-chip';b.setAttribute('aria-pressed',String(pressed));b.onclick=onclick;return b;}
 function applyLayerPreset(p){
- const f=drillingForm,note=composeLayerNote(p,{avoid:drillingPresetNote});
+ const f=drillingForm,notes=layerNoteOptions(p),note=notes.find(n=>n!==drillingPresetNote)??'';
  f.color=p.color;f.soil=p.soil;f.otherSoil=false;
  if(note&&(!f.note.trim()||f.note===drillingPresetNote||confirm('用這個土層的描述取代目前已寫的備註？')))f.note=drillingPresetNote=note;
- saveLayerDraft();renderLayerForm();drillingSay(`已帶入 ${p.color.notation} ${p.soil}；再點一次換一種說法，也可以直接改字`);
+ drillingPresetOptions={holeId:drillingOpenId,index:f.index,layers:drillingHole().layers.length,key:p.key,notes};
+ saveLayerDraft();renderLayerForm();drillingSay(`已帶入 ${p.color.notation} ${p.soil}；下面可以挑別種說法，也可以直接改字`);
+}
+function choosePresetNote(note){
+ const f=drillingForm;if(f.note.trim()&&f.note!==drillingPresetNote&&!confirm('用這個土層的描述取代目前已寫的備註？'))return;
+ f.note=drillingPresetNote=note;saveLayerDraft();const box=$('drillingLayerNote');box.value=note;drillingNoteCaret=null;renderLayerForm();
 }
 function renderLayerForm(){
  const hole=drillingHole(),f=drillingForm,editing=f.index!==null,{from,max}=layerRange(hole.layers,editing?f.index:hole.layers.length);
@@ -1505,8 +1513,10 @@ function renderLayerForm(){
  $('drillingCopyAbove').hidden=!above;$('drillingCopyPrevHole').hidden=!prev?.layers[index];$('drillingCopyRow').hidden=!above&&!prev?.layers[index];
  if(prev)$('drillingCopyPrevHole').setAttribute('aria-label',`複製上一孔 ${holeName(prev)} 第 ${index+1} 層`);
  const update=()=>{saveLayerDraft();renderLayerForm();};
- const presets=layerPresets(drillingHoles);$('drillingPresetRow').hidden=!presets.length;
+ const presets=layerPresets(drillingHoles,{min:1}).slice(0,24);$('drillingPresetRow').hidden=!presets.length;
  $('drillingPresetChips').replaceChildren(...presets.map(p=>{const b=chipButton(`${p.color.notation} ${p.soil}・${p.count} 孔`,f.color?.notation===p.color.notation&&f.soil===p.soil,()=>applyLayerPreset(p));b.prepend(colorSwatch(p.color));b.title=colorText(p.color)+' '+p.soil;return b;}));
+ const o=drillingPresetOptions,showNotes=o&&o.holeId===hole.id&&o.index===f.index&&o.layers===hole.layers.length&&presets.some(p=>p.key===o.key&&f.color?.notation===p.color.notation&&f.soil===p.soil);
+ $('drillingPresetNotes').replaceChildren(...showNotes?o.notes.map(n=>chipButton(n,f.note===n,()=>choosePresetNote(n))):[]);
  const colors=choices(drillingHoles,'color').slice(0,6);if(f.color&&!colors.some(c=>c.notation===f.color.notation))colors.push(f.color);
  $('drillingColorChips').replaceChildren(...colors.map(c=>{const b=chipButton(c.notation,f.color?.notation===c.notation,()=>{f.color=f.color?.notation===c.notation?null:c;update();});b.title=colorText(c);b.setAttribute('aria-label',colorText(c));b.prepend(colorSwatch(c));return b;}),chipButton('色票…',false,openMunsell));
  $('drillingColorChipsTitle').textContent=f.color?'土色：'+colorText(f.color):'土色';
@@ -1857,7 +1867,7 @@ function makeSuggestChip(phrase,onclick){
  b.addEventListener('mousedown',e=>e.preventDefault());
  return b;
 }
-let drillingFactPick=null,drillingPresetNote='';
+let drillingFactPick=null,drillingPresetNote='',drillingPresetOptions=null;
 // 要素：✗＝還沒寫到、✓＝已寫到；兩種都能點開詞庫（老闆 12-21：點開後一直滑著選，連選好幾句），再點一次收起。
 function renderNoteFacts(){
  const box=$('drillingNoteFacts');if(!box)return null;
@@ -1973,11 +1983,23 @@ function acceptFactSuggestion(id,key,phrase){
  if(document.activeElement!==input)input.focus({preventScroll:true});
  input.setSelectionRange(...(r.select??[r.caret,r.caret]));renderHoleFacts();
 }
+// 漏層（老闆 12-22）：填了沒按「加入此層」就拍土芯照或開新孔，那層不會進紀錄。先問；加入失敗（例如沒填深度）會丟出錯誤，停在這孔。
+async function settleLayerDraft(next){
+ const hole=drillingHole(),f=drillingForm;if(!layerPending(hole,f))return;
+ const what=f.index===null?`第 ${hole.layers.length+1} 層填了還沒加入`:`第 ${f.index+1} 層改了還沒儲存`,act=f.index===null?'加入':'儲存';
+ if(confirm(`孔 ${holeName(hole)} ${what}。\n按「確定」：先${act}這一層，再${next}。\n按「取消」：不${act}，直接${next}（草稿留在這孔）。`)){try{await submitLayer();}catch(error){tab('monitoring');$('drillingLayerForm').scrollIntoView({block:'start'});throw error;}}
+}
+// 有土芯照又有分層、沒有懸著的草稿，就是完成。
+function finishHole(){
+ const hole=drillingHole();if(!hole||hole.status==='done'||!hole.corePhotoIds.length||!hole.layers.length||layerPending(hole,drillingForm))return;
+ saveDrillingHole({...hole,status:'done'}).catch(()=>{ /* Shown by the save queue. */ });
+}
+const holeDraftPending=h=>layerPending(h,h.id===drillingOpenId?drillingForm:readLayerDraft(h.id));
 async function submitLayer(){
  const hole=drillingHole(),f=drillingForm,index=f.index??hole.layers.length;
  const blank=firstSlot(f.note);if(blank){const box=$('drillingLayerNote');box.focus();box.setSelectionRange(...blank);throw Error(`備註還有「${SLOT}」沒填，請輸入數字或刪掉`);}
  const layers=putLayer(hole.layers,index,{to:parseDepth(f.to),color:f.color,soil:f.soil.trim(),note:f.note.trim()});
- await saveDrillingHole({...hole,layers});
+ await saveDrillingHole({...hole,layers,...hole.corePhotoIds.length?{status:'done'}:{}});
  if(hole.layers.length===0)$('drillingBasics').open=false;
  const saved=layers[index];drillingForm=emptyLayerForm();drillingSuggestMode='next';saveLayerDraft();renderDrilling();
  drillingSay(`${f.index===null?'已加入':'已更新'} ${saved.from}~${saved.to} cm`);
@@ -1998,10 +2020,18 @@ async function saveHolePhoto(kind,file){
  // Linked to the hole only once the original reads back from IndexedDB; otherwise the button stays for a retake.
  if(!await storedOriginalReadable(result.ids[0]))throw Error(`${label}沒有完整存入本機，未加入此孔。請再按一次拍照。`);
  const hole=drillingHoles.find(h=>h.id===id);if(!hole)throw Error(`此孔已不存在，${label}仍保存在 App 內，完整備份 .tar 會包含它`);
- await saveDrillingHole({...hole,[key]:[...hole[key],result.ids[0]],...marksDone?{status:'done'}:{}});renderDrilling();
+ await saveDrillingHole({...hole,[key]:[...hole[key],result.ids[0]]});renderDrilling();
+ // 照片先存好才問，問的結果不影響照片。
+ let layerProblem='';
+ if(marksDone&&drillingOpenId===id){
+  try{await settleLayerDraft('收孔');}catch(error){layerProblem=error.message;}
+  const now=drillingHole();if(!layerProblem&&now.layers.length&&now.status!=='done')await saveDrillingHole({...now,status:'done'});
+  renderDrilling();
+ }
+ const done=drillingHoles.find(h=>h.id===id)?.status==='done';
  const p=photos.find(p=>p.id===result.ids[0]),gps=reading?`GPS 精度約 ${Math.round(reading.accuracyM)} 公尺`:`沒有 GPS（${problem}）`;
- drillingSay(`${label}已存為 ${p?photoLabel(p):'照片'}，${gps}。`+(marksDone?`孔 ${holeName(hole)} 標為完成；收拾好可按「＋ 開新孔」。`:''));
- if(marksDone)$('drillingNextHole').scrollIntoView({block:'center',behavior:'smooth'});
+ drillingSay(`${label}已存為 ${p?photoLabel(p):'照片'}，${gps}。`+(!marksDone?'':layerProblem?`但最後一層還沒加入：${layerProblem}。補好後按「加入此層」就會標為完成。`:done?`孔 ${holeName(hole)} 標為完成；收拾好可按「＋ 開新孔」。`:'這孔還沒有分層，先不標完成；加入分層後會自動標為完成。'));
+ if(done&&marksDone)$('drillingNextHole').scrollIntoView({block:'center',behavior:'smooth'});
 }
 async function leadHolePhoto(kind,photoId){
  const {key}=HOLE_PHOTOS[kind],hole=drillingHole();if(!hole?.[key].includes(photoId))return;
@@ -2014,7 +2044,7 @@ async function removeHolePhoto(kind,photoId){
  const p=photos.find(p=>p.id===photoId),name=p?photoLabel(p):'這張'+label;
  if(!confirm(`刪除${label} ${name}？會從孔 ${holeName(hole)} 移除，並從 App 永久刪除原圖（之後不會上傳或備份）。無法復原。`))return;
  const ids=hole[key].filter(id=>id!==photoId);
- await saveDrillingHole({...hole,[key]:ids,...marksDone?{status:ids.length?'done':'drilling'}:{}});
+ await saveDrillingHole({...hole,[key]:ids,...marksDone&&!ids.length?{status:'drilling'}:{}});
  if(p){
   try{await db.deletePhotos([photoId]);}catch(error){renderDrilling();throw Error(`已從此孔移除，但照片未刪除：${error.message}`);}
   rotations.delete(photoId);for(const k of previewCache.keys())if(k.startsWith(photoId+':'))previewCache.delete(k);await load();
@@ -2119,7 +2149,7 @@ function renderDrillingExport(){
  for(const h of holes){
   const item=text('li',''),label=text('label',''),check=document.createElement('input');check.type='checkbox';check.checked=drillingChosen(h);check.dataset.holeId=h.id;
   check.onchange=()=>{drillingExportChoice.set(h.id,check.checked);renderDrillingExport();};
-  label.append(check,text('span',`${holeName(h)} · ${holeDepth(h)} cm · ${h.layers.length} 層 · ${h.status==='done'?'完成':'鑽探中'}`));item.append(label);list.append(item);
+  label.append(check,text('span',`${holeName(h)} · ${holeDepth(h)} cm · ${h.layers.length} 層 · ${h.status==='done'?'完成':'鑽探中'}${holeDraftPending(h)?' · 有一層填了沒加入':''}`));item.append(label);list.append(item);
  }
  const n=holes.filter(drillingChosen).length;
  $('drillingDownload').textContent=`分享／下載 Word（${n} 孔）`;$('drillingUpload').textContent=`上傳為 Google 文件（${n} 孔）`;$('drillingCsv').textContent=`匯出孔資料 CSV（全部 ${holes.length} 孔）`;

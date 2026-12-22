@@ -2,6 +2,7 @@
 // A layer's `from` is always the previous layer's `to` (first = 0); every write re-derives it, so the two cannot drift.
 import {validDay} from './core.js';
 import {noteClauses,joinSentences} from './drilling-phrases.js';
+import {holeKey} from './drill-plan.js';
 export class DrillingInputError extends Error{constructor(message){super(message);this.name='DrillingInputError';}}
 export const HOLE_STATUSES=Object.freeze(['drilling','done']);
 export const DEFAULT_SOILS=Object.freeze(['粉砂土','粉砂壤土','細砂土','砂土','砂質壤土','壤土','黏壤土','黏土','粉砂黏土','礫石']);
@@ -13,6 +14,12 @@ const text=(value,max,label)=>typeof value==='string'&&value.length<=max?value:f
 export function nextHoleNo(prev){
  const m=/^(.*?)(\d+)$/.exec(typeof prev==='string'?prev.trim():'');
  return m?m[1]+String(BigInt(m[2])+1n).padStart(m[2].length,'0'):'';
+}
+// 跳著鑽時，上一孔的下一號可能已經開過（老闆 12-22）：一路往後找到沒用過的。
+export function nextFreeHoleNo(prev,holes){
+ const used=new Set(holes.map(h=>holeKey(h.holeNo)));let no=nextHoleNo(prev);
+ while(no&&used.has(holeKey(no)))no=nextHoleNo(no);
+ return no.length<=20?no:'';
 }
 export function parseDepth(input){
  const s=String(input??'').trim().replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0));
@@ -37,6 +44,13 @@ export function putLayer(layers,index,layer){
  if(!(layer.to>from))fail(`底部深度需大於起始深度 ${from} cm`);
  if(!(layer.to<max))fail(`底部深度需小於下一層的底部 ${max} cm`);
  const next=[...layers];next.splice(index,index<layers.length?1:0,checkLayer(layer));return deriveLayers(next);
+}
+// 填了但還沒按「加入此層／儲存此層」的內容。draft＝表單草稿（index null＝新的一層）。
+export function layerPending(hole,draft){
+ if(!hole||!draft)return false;
+ const to=String(draft.to??'').trim(),soil=(draft.soil??'').trim(),note=(draft.note??'').trim(),color=draft.color?.notation??'';
+ const saved=draft.index===null?null:hole.layers[draft.index];
+ return saved?to!==String(saved.to)||soil!==saved.soil||note!==saved.note||color!==(saved.color?.notation??''):Boolean(to||soil||note||color);
 }
 // The next layer extends upward to cover the removed range.
 export function removeLayer(layers,index){

@@ -1214,4 +1214,7 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 /* 本案常見土層快選（老闆 12-22）。 */
 .drilling-preset-row { margin: 8px 0 4px; }
 .drilling-preset-row[hidden] { display: none; }
+.drilling-preset-notes { display: grid; gap: 6px; margin-top: 6px; }
+.drilling-preset-notes:empty { display: none; }
+.drilling-preset-notes .drilling-chip { padding: 8px 12px !important; border-radius: 12px !important; font-weight: 500; line-height: 1.4; }
 .drilling-preset-title { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--brand, #1a4a3c); }
