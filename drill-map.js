@@ -2,7 +2,7 @@
 // At the starting zoom one finger still scrolls the page; once zoomed in, one finger moves the map.
 import {distanceTo} from './drill-plan.js';
 const TAP_RADIUS=26,MOVE_SLOP=8,MAX_ZOOM=16,PAD=22;
-const LOOK={done:['#1a4a3c','#1a4a3c'],drilling:['#f2b134','#5e3b06'],todo:['#fffdf8','#675e4d']};
+const LOOK={done:['#1a4a3c','#1a4a3c'],drilling:['#f2b134','#5e3b06'],todo:['#fffdf8','#675e4d'],claimed:['#cfe0f7','#1e62d0']};
 export function createDrillMap(canvas,{onPick}){
  let points=[],selected=null,me=null,heading=null,frame=0,target=null,zoom=1,centre=null,box=null;
  const pointers=new Map();let moved=false,pinch=null;

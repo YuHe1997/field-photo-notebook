@@ -1181,7 +1181,21 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .plan-pick strong { font-size: 20px; }
 .drill-target { white-space: pre-line; margin: 6px 0 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); font-size: 16px; line-height: 1.5; font-weight: 600; }
 #planOpen { width: 100%; min-height: 52px; margin-top: 8px; }
-#planLocate, #planImport { width: 100%; min-height: 52px; }
+#planLocate, #planShare, #planImport { width: 100%; min-height: 52px; }
+#planShare { margin-bottom: 12px; }
+#planClaim { width: 100%; min-height: 52px; margin: 6px 0 10px; border: 2px solid #1e62d0; color: #1e62d0; }
+.plan-legend [data-state="claimed"] i { background: #cfe0f7; border-color: #1e62d0; }
+.plan-legend > span[hidden] { display: none; }
+.progress-box { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.progress-box p { margin: 6px 0; font-size: 15px; white-space: pre-wrap; }
+.progress-box summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; }
+.progress-box input { width: 100%; margin: 6px 0 10px; font-size: 18px; text-transform: uppercase; }
+.progress-box .drilling-chips { margin: 6px 0 10px; }
+.progress-box[data-status="offline"] #progressState, .progress-box[data-status="denied"] #progressState { color: var(--warn-ink); font-weight: 700; }
+#progressTitle { font-size: 18px; }
+#progressJoinButton, #progressLeave { width: 100%; min-height: 48px; }
+.progress-warn { color: var(--danger); font-weight: 700; white-space: pre-wrap; }
+.progress-warn:empty { display: none; }
 .plan-find { display: flex; gap: 8px; margin: 10px 0; }
 .plan-find input { flex: 1; min-width: 0; min-height: 52px; font-size: 17px; }
 #planFind { flex-shrink: 0; min-height: 52px; }

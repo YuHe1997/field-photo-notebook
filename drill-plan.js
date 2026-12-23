@@ -20,7 +20,10 @@ function csvRows(text){
 }
 const numberOf=s=>/^\d+(\.\d+)?$/.test(s)?Number(s):NaN;
 // Optional columns, found by header only: 孔口海拔 (surveyed ground, m)、目標海拔 (m)、建議深度 (cm, used until the ground is surveyed).
-const EXTRA=[['elevation',/孔口海拔/],['target',/目標海拔/],['depth',/建議深度/]];
+// 狀態 and 打點 carry someone else's progress; they are kept as small numbers so a stored plan stays a list of numbers.
+const EXTRA=[['elevation',/孔口海拔/],['target',/目標海拔/],['depth',/建議深度/],['progress',/^(狀態|進度)$/],['located',/^打點$/]];
+const WORDS={progress:{未鑽:0,鑽探中:1,完成:2},located:{未打點:0,已打點:1}};
+const STATES=['todo','drilling','done'],STATE_WORDS=Object.keys(WORDS.progress);
 // Column order is free. The hole number is the 「孔號／編號」 column when a header names one, otherwise the first other filled cell.
 export function parsePlan(text){
  if(typeof text!=='string'||text.startsWith('PK')||text.includes('\u0000'))fail('這不是 CSV 檔。Excel 請先另存成 CSV；kmz 不能直接匯入');
@@ -33,7 +36,7 @@ export function parsePlan(text){
   if(!no)fail(`${line}沒有孔號`);if(no.length>20)fail(`${line}的孔號太長`);
   const key=holeKey(no);if(seen.has(key))fail(`${line}的孔號 ${no} 和 ${seen.get(key)} 重複`);seen.set(key,no);
   const point={no,x:values[xi],y:values[yi]};
-  for(const [name,j] of extra)if(row[j]){if(!Number.isFinite(values[j]))fail(`${line}的${{elevation:'孔口海拔',target:'目標海拔',depth:'建議深度'}[name]}不是數字`);point[name]=values[j];}
+  for(const [name,j] of extra)if(WORDS[name]){const v=WORDS[name][row[j]];if(v||name==='located'&&v===0)point[name]=v;}else if(row[j]){if(!Number.isFinite(values[j]))fail(`${line}的${{elevation:'孔口海拔',target:'目標海拔',depth:'建議深度'}[name]}不是數字`);point[name]=values[j];}
   points.push(point);if(points.length>MAX_POINTS)fail(`孔位超過 ${MAX_POINTS} 個`);
  }
  return points.length?points:fail('檔案裡沒有孔位');
@@ -96,22 +99,32 @@ const COMPASS=['北','東北','東','東南','南','西南','西','西北'];
 export const directionTo=(from,to)=>COMPASS[Math.round(((Math.atan2(to.x-from.x,to.y-from.y)*180/Math.PI+360)%360)/45)%8];
 export const nearestPoint=(points,at)=>points.reduce((best,p)=>!best||distanceTo(at,p)<distanceTo(at,best)?p:best,null);
 
-// Each planned point with the hole record that carries its number. Two records with one number: the finished one, then the latest.
+// Each planned point with the hole record that carries its number. This phone's own record wins over the progress the CSV brought. Two records with one number: the finished one, then the latest.
 export function planStatus(points,holes){
  const byKey=new Map(),rank=h=>(h.status==='done'?1e15:0)+h.updatedAt;
  for(const h of holes){const key=holeKey(h.holeNo),old=byKey.get(key);if(key&&(!old||rank(h)>rank(old)))byKey.set(key,h);}
- return points.map(p=>{const hole=byKey.get(holeKey(p.no))??null;return {...p,hole,state:hole?hole.status:'todo'};});
+ return points.map(p=>{const hole=byKey.get(holeKey(p.no))??null;return {...p,hole,state:hole?hole.status:STATES[p.progress]??'todo'};});
 }
 export const planCounts=points=>({total:points.length,done:points.filter(p=>p.state==='done').length,drilling:points.filter(p=>p.state==='drilling').length,todo:points.filter(p=>p.state==='todo').length});
-// 打點 is finished when the hole record has both coordinates and a height, or the imported plan already carries a surveyed elevation.
-export const isSurveyed=(hole,point)=>!!(hole&&gnssPoint(hole)&&hole.elevation)||Number.isFinite(point?.elevation);
+// 打點 is finished when the hole record has both coordinates and a height, or the imported plan already carries a surveyed elevation or says 已打點.
+export const isSurveyed=(hole,point)=>!!(hole&&gnssPoint(hole)&&hole.elevation)||Number.isFinite(point?.elevation)||point?.located===1;
 export const PLAN_FILTERS={
  all:()=>true,
- missing:p=>!!p.hole&&!isSurveyed(p.hole,p),
+ missing:p=>!isSurveyed(p.hole,p)&&(!!p.hole||p.located===0&&(p.state==='drilling'||p.state==='done')),
  day:(p,day)=>p.hole?.workDay===day,
  surveyed:p=>isSurveyed(p.hole,p),
  todo:p=>p.state==='todo'
 };
+// The plan with everyone's progress as this phone knows it (planStatus points), for a colleague to import or to open in GIS. The planned
+// coordinates come first: parsePlan takes the first easting and northing of a row. Target and depth travel along so nothing is lost.
+export function progressCsv(points,{dateOf=()=>'',depthOf=()=>''}={}){
+ const cell=v=>{const s=String(v??'');return /[",\r\n]/.test(s)?`"${s.replaceAll('"','""')}"`:s;};
+ const rows=[['孔號','東距E','北距N','狀態','打點','實測東距E','實測北距N','孔口海拔m','目標海拔m','建議深度cm','鑽探日期','鑽探深度cm'],...points.map(p=>{
+  const at=p.hole&&gnssPoint(p.hole),own=numberOf(String(p.hole?.elevation??'').normalize('NFKC').trim());
+  return [p.no,p.x,p.y,STATE_WORDS[STATES.indexOf(p.state)]??'未鑽',isSurveyed(p.hole,p)?'已打點':PLAN_FILTERS.missing(p)||p.state==='todo'||p.state==='claimed'?'未打點':'',at?.x,at?.y,Number.isFinite(own)?own:p.elevation,p.target,p.depth,p.hole?dateOf(p.hole):'',p.hole?depthOf(p.hole):''];
+ })];
+ return '\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')+'\r\n';
+}
 // Hole records whose number is not on the plan: the map cannot show them, so a list has to.
 export function holesOffPlan(points,holes){const known=new Set(points.map(p=>holeKey(p.no)));return holes.filter(h=>!known.has(holeKey(h.holeNo)));}
 // An exact number wins; otherwise digits alone find the hole when only one ends in that number (12 → A012).

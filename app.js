@@ -57,7 +57,7 @@ import {isHeif,heifToJpeg,jpegName,canDecode,describeFormat} from './heic.js';
 import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
 import {AREA_DATA} from './area-data.js';
 import {createAreaMatcher,areaReferenceText} from './area-reference.js';
-import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight,splitGnssScan,gnssPoint,isSurveyed,PLAN_FILTERS,holesOffPlan} from './drill-plan.js';
+import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight,splitGnssScan,gnssPoint,isSurveyed,PLAN_FILTERS,holesOffPlan,progressCsv} from './drill-plan.js';import {createProgressSync,localStates,readProgress,emptyProgress,normalizeCode,withLive,othersByHole,otherText,inTheWay,collisions,teamLines,clock,TEAMS} from './progress-sync.js';
 import {readGnssScreen,warmOcr,closeOcr,storeOcrOffline} from './gnss-ocr.js';
 import {createDrillMap} from './drill-map.js';
 import {initAutoGrow} from './form-fit.js';
@@ -1189,7 +1189,7 @@ function buildDrillingUI(){
  const holes=card('01','鑽探孔','drillingHoles',holesTab);
  holes.append(button('drillingNewHole','＋ 開新孔',()=>runDrilling(()=>openNewHole())),el('p','drillingListStatus','','drilling-status'),el('div','drillingHoleList'));
  const editor=card('01','逐層紀錄','drillingEditor');editor.hidden=true;
- const head=el('div','','','drilling-editor-head');head.append(button('drillingBack','← 孔列表',closeDrillingHole),el('p','drillingHoleSummary'));editor.append(head);
+ const head=el('div','','','drilling-editor-head');head.append(button('drillingBack','← 孔列表',closeDrillingHole),el('p','drillingHoleSummary'));editor.append(head,el('p','drillingProgressWarn','','progress-warn'));
  const form=el('form','drillingForm');form.noValidate=true;form.onsubmit=e=>e.preventDefault();editor.append(form);
  // 每孔先打點（老闆 12-22）：最上面填 GNSS 顯示的高度，換算成海拔和建議深度。
  const gnssSet=document.createElement('fieldset');gnssSet.append(text('legend','GNSS 打點'));form.append(gnssSet);
@@ -1241,7 +1241,7 @@ function buildDrillingUI(){
  for(const [id,key,label] of HOLE_PICKS.filter(p=>p[1]!=='groundwater'))pickField(basics,id,key,label);
  holeNo.maxLength=20;holeNo.autocomplete='off';holeNo.setAttribute('autocapitalize','characters');site.maxLength=100;site.autocomplete='off';
  holeNo.addEventListener('input',()=>{editDrillingHole({holeNo:holeNo.value.trim()});renderDrillTarget();});
- holeNo.addEventListener('change',()=>{const hole=drillingHole();if(hole)for(const kind of Object.keys(HOLE_PHOTOS))renderHolePhotos(hole,kind);});
+ holeNo.addEventListener('change',()=>{renderProgressWarn();shareProgressSoon();const hole=drillingHole();if(hole)for(const kind of Object.keys(HOLE_PHOTOS))renderHolePhotos(hole,kind);});
  site.addEventListener('input',()=>{try{safeGetLocalStorage()?.setItem(projectKey(DRILLING_SITE_KEY,currentProject),site.value.trim());}catch{}editDrillingHole({siteName:site.value.trim()});});
  day.addEventListener('input',()=>{if(validDay(day.value))editDrillingHole({workDay:day.value});else drillingSay('請選擇鑽探日期');});
  // 改了鑽探日期：這孔記在別天的照片要不要一起搬（老闆 12-22）。
@@ -1330,13 +1330,14 @@ function hydrateDrillingUI(){
  if(drillingProject===currentProject){renderDrilling();return;}
  askDrillingPersistence();
  setTimeout(()=>storeOcrOffline().catch(()=>{}),8000);
- drillingProject=currentProject;drillingHoles=[];drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';drillingExportChoice=new Map();drillingListKey='';loadPlan();
+ drillingProject=currentProject;drillingHoles=[];drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';drillingExportChoice=new Map();drillingListKey='';loadProgress();loadPlan();
  const key=projectKey(DRILLING_FOLDER_KEY,currentProject),folder=readOptionalSetting(key)||'';$('drillingFolder').value=folder;$('drillingFolderPath').value=savedFolderPath(key,folder)||(folder?'已儲存的資料夾（請重新選擇）':'');
  renderDrilling();drillingSay('正在讀取本機鑽探紀錄…');
  const generation=++drillingGeneration,project=currentProject;
  getHoles(project).then(raw=>{
   if(generation!==drillingGeneration)return;
   let unreadable=0;drillingHoles=raw.flatMap(h=>{try{return [validateHole(h)];}catch{unreadable++;return [];}});
+  progressHolesRead=!unreadable;runProgress();
   const open=readOptionalSetting(projectKey(DRILLING_OPEN_KEY,project));
   if(drillingHoles.some(h=>h.id===open))openDrillingHole(open,{scroll:false});else renderDrilling();
   drillingSay(unreadable?`有 ${unreadable} 孔資料無法讀取，已保留原資料、未顯示`:'');
@@ -1347,7 +1348,7 @@ function saveDrillingHole(next){
  const before=drillingHoles.find(h=>h.id===next.id);if(before)next={...next,endReason:followDepth(next.endReason,holeDepth(before),holeDepth(next))};
  const hole=validateHole({...next,updatedAt:Date.now()});
  drillingHoles=drillingHoles.some(h=>h.id===hole.id)?drillingHoles.map(h=>h.id===hole.id?hole:h):[...drillingHoles,hole];
- drillingPendingSaves++;
+ drillingPendingSaves++;shareProgressSoon();
  const write=drillingSaving.then(()=>putHole(hole)).finally(()=>{drillingPendingSaves--;});
  drillingSaving=write.then(()=>{drillingSaveError=null;},error=>{drillingSaveError=error;drillingSay('鑽探紀錄未存入本機：'+error.message);});
  return write;
@@ -1360,7 +1361,7 @@ function editDrillingHole(patch){
 // ── 孔位圖：匯入的預定孔位，只存在這支手機；狀態由孔號對到本機的鑽探孔 ──
 const DRILLING_PLAN_KEY='field-drilling-plan';
 let drillPlan=null,drillMap=null,planSelected=null,planMe=null,planWatch=null,planHeading=null,planHeadingAt=0,planGoal=null,planCompass=false,planFilter='all';
-const PLAN_STATES={todo:'未鑽',drilling:'鑽探中',done:'完成'};
+const PLAN_STATES={todo:'未鑽',claimed:'準備鑽',drilling:'鑽探中',done:'完成'};
 function buildPlanCard(box,{el,button}){
  const file=el('input','planFile','','drilling-file-input');file.type='file';file.accept='.csv,.txt,text/csv,text/comma-separated-values,text/plain,application/vnd.ms-excel';file.tabIndex=-1;file.setAttribute('aria-hidden','true');
  file.onchange=async()=>{const chosen=file.files[0];file.value='';if(chosen)await importPlan(chosen);};
@@ -1379,17 +1380,100 @@ function buildPlanCard(box,{el,button}){
  const arrow=el('div','planArrow','','plan-arrow');arrow.setAttribute('aria-hidden','true');arrow.innerHTML='<svg viewBox="0 0 100 100"><path class="plan-arrow-head" d="M50 6 L84 84 L50 66 L16 84 Z"/><g class="plan-arrow-here"><circle cx="50" cy="50" r="42"/><path d="M30 52 L45 66 L71 36"/></g></svg>';
  const words=el('div','','','plan-guide-text');words.append(el('strong','planGuideTitle'),el('p','planGuideTurn'),el('p','planGuideNote'));guide.append(arrow,words);
  body.append(filters,legend,frame,el('div','planFilterList','','plan-filter-list'),button('planLocate','顯示我的位置和方向',togglePlanLocation),guide,el('p','planHere','','plan-here'),pick,find);
- box.append(el('p','planIntro','匯入孔位 CSV（孔號和 TWD97 座標），就能在圖上看到每一孔的位置和進度。','export-note'),body,el('p','planStatus','','drilling-status'),button('planImport','匯入孔位 CSV',()=>file.click()),file,el('p','planNote','','export-note'));
+ buildProgressBox(box,{el,button});
+ box.append(el('p','planIntro','匯入孔位 CSV（孔號和 TWD97 座標），就能在圖上看到每一孔的位置和進度。','export-note'),body,el('p','planStatus','','drilling-status'),button('planShare','匯出進度 CSV 給同事',sharePlanProgress),button('planImport','匯入孔位 CSV',()=>file.click()),file,el('p','planNote','','export-note'));
  box.querySelector('#planStatus').setAttribute('role','status');
  drillMap=createDrillMap(canvas,{onPick:no=>pickPlanPoint(no)});
 }
 function loadPlan(){stopPlanLocation();drillPlan=readPlan(readOptionalSetting(projectKey(DRILLING_PLAN_KEY,currentProject)));planSelected=null;planFilter='all';$('planStatus').textContent='';$('planQuery').value='';drillMap.select(null);drillMap.setPoints(drillPlan?planStatus(drillPlan.points,[]):[],{fit:true});}
+// ── 共用進度：各組的手機互相看到哪些孔要鑽、正在鑽、鑽完（老闆 12-23）──
+const PROGRESS_KEY='field-drilling-progress',PROGRESS_DEVICE_KEY='field-progress-device';
+// 本機預覽只連本機的測試伺服器，不會寫進正式的進度表。
+const PROGRESS_URL=(['localhost','127.0.0.1'].includes(location.hostname)?'http://localhost:8797':'https://field-api.withyuhe.com')+'/v1/progress/sync';
+let progress=null,progressTeam=1,progressHolesRead=false,progressTimer=0,progressNote='';
+function progressDevice(){const s=safeGetLocalStorage();let id=s?.getItem(PROGRESS_DEVICE_KEY);if(!id){id=crypto.randomUUID();s?.setItem(PROGRESS_DEVICE_KEY,id);}return id;}
+const progressLocal=state=>localStates(drillingHoles,state.claims,Date.now());
+function saveProgress(state){try{const s=safeGetLocalStorage(),key=projectKey(PROGRESS_KEY,drillingProject);if(state)s?.setItem(key,JSON.stringify(state));else s?.removeItem(key);}catch{ /* Still shared while the app stays open. */ }}
+function buildProgressBox(box,{el,button}){
+ const wrap=el('div','progressBox','','progress-box');
+ const join=el('details','progressJoin');join.append(el('summary','','和其他組即時共用進度'),el('p','','輸入工作隊代碼並選組別，每組就能看到哪些孔有人要鑽、正在鑽、鑽完了。只會傳孔號、狀態、組別和時間。','export-note'));
+ const code=el('input','progressCode');code.type='text';code.maxLength=20;code.autocomplete='off';code.placeholder='工作隊代碼';code.setAttribute('aria-label','工作隊代碼');code.setAttribute('autocapitalize','characters');code.spellcheck=false;
+ join.append(code,el('div','progressJoinTeams','','drilling-chips'),button('progressJoinButton','加入',()=>joinProgress()));
+ const live=el('div','progressLive');live.hidden=true;live.append(el('strong','progressTitle'),el('p','progressState'),el('p','progressTeams'),el('p','progressWarn','','progress-warn'));
+ const settings=el('details','progressSettings');settings.append(el('summary','','換組或停止共用'),el('div','progressTeamPick','','drilling-chips'),button('progressLeave','停止共用',leaveProgress));live.append(settings);
+ const note=el('p','progressNote','','drilling-status');note.setAttribute('role','status');wrap.append(join,live,note);box.append(wrap);
+ progress=createProgressSync({url:PROGRESS_URL,device:progressDevice(),save:saveProgress,
+  getLocal:state=>({local:progressLocal(state),holesLoaded:progressHolesRead,hold:!progressHolesRead||document.activeElement===$('drillingHoleNo')}),
+  onChange:({changed,lost})=>{if(progress.status==='ok'&&progressNote.startsWith('還沒傳出去'))progressNote='';if(lost.length)progressNote=lost.map(l=>`${otherText(l.no,l.other)}，已取消你們的占孔`).join('\n');if(changed)renderPlan();renderProgress();}});
+}
+function loadProgress(){progressHolesRead=false;progressNote='';const state=readProgress(readOptionalSetting(projectKey(PROGRESS_KEY,currentProject)));progress.use(state);if(state)progressTeam=state.team;renderProgress();}
+function runProgress(){if(progressHolesRead&&drillingProject===currentProject&&!document.hidden)progress?.resume();else progress?.pause();}
+// 改了孔況就送出；連續修改合成一次。
+function shareProgressSoon(){if(!progress?.state)return;clearTimeout(progressTimer);progressTimer=setTimeout(()=>{if(!document.hidden)progress.sync();},1200);}
+document.addEventListener('visibilitychange',runProgress);window.addEventListener('online',()=>{if(!document.hidden)progress?.sync();});
+function renderProgress(){
+ const state=progress?.state;$('progressJoin').hidden=!!state;$('progressLive').hidden=!state;$('progressNote').textContent=progressNote;
+ const teams=pick=>TEAMS.map(n=>chipButton(`第 ${n} 組`,n===(state?.team??progressTeam),()=>pick(n)));
+ if(!state){$('progressJoinTeams').replaceChildren(...teams(n=>{progressTeam=n;renderProgress();}));renderProgressWarn();return;}
+ const now=Date.now(),local=progressLocal(state),clash=collisions(local,state,now),at=state.lastOk?clock(state.lastOk):'';
+ $('progressTitle').textContent=`共用進度 · 你是第 ${state.team} 組`;
+ $('progressState').textContent=progress.status==='denied'?'工作隊代碼已更換或無效，請停止共用後用新代碼加入。':progress.status==='offline'?`連不上網路，目前顯示 ${at||'之前'} 的進度；恢復後會自動補傳。`:at?`${at} 更新`:'正在連線…';
+ $('progressBox').dataset.status=progress.status;
+ $('progressTeams').textContent=teamLines(local,state,now).join('\n')||'目前沒有人在鑽。';
+ $('progressWarn').textContent=clash.map(c=>`撞孔：你們和第 ${c.other.team} 組都開了 ${c.no}`).join('\n');
+ $('progressTeamPick').replaceChildren(...teams(n=>{const s=progress.state;progressTeam=n;progress.update({...s,team:n,acked:Object.fromEntries(Object.entries(s.acked).filter(([,a])=>a.state==='done'))});renderProgress();renderPlan();progress.sync();}));
+ renderProgressWarn();
+}
+// 逐層紀錄頁最上面：這一孔別組已經在鑽或鑽完。
+function renderProgressWarn(){
+ const box=$('drillingProgressWarn'),state=progress?.state,hole=drillingHole();if(!box)return;
+ const other=state&&hole?othersByHole(state,Date.now()).get(holeKey(hole.holeNo)):null;
+ box.textContent=other&&other.team!==state.team&&hole.status!=='done'?`${otherText(holeName(hole),other)}，請先確認有沒有重複。`:'';
+}
+async function joinProgress(){
+ const code=normalizeCode($('progressCode').value);if(code.length!==10){progressNote='工作隊代碼是 10 個英文字母和數字，請再核對。';renderProgress();return;}
+ progressNote='正在連線…';renderProgress();progress.use(emptyProgress(code,progressTeam));const joined=progress.state;
+ const ok=await progress.sync();if(progress.state&&progress.state.code!==joined.code)return;
+ if(ok){progressNote='';$('progressCode').value='';runProgress();}
+ else{progressNote=progress.status==='denied'?'沒有這個代碼，請再核對。':'連不上，請確認網路後再加入。';progress.use(null);saveProgress(null);}
+ renderProgress();renderPlan();
+}
+async function leaveProgress(){
+ if(!confirm('停止共用進度？這支手機的鑽探紀錄不受影響，但看不到其他組，其他組也看不到你們之後的進度。'))return;
+ const state=progress.state;if(state&&Object.keys(state.claims).length){progress.update({...state,claims:{}});await progress.sync();}
+ progress.use(null);saveProgress(null);progressNote='已停止共用。';renderProgress();renderPlan();
+}
+async function toggleClaim(no){
+ const state=progress.state;if(!state)return;const key=holeKey(no),claims={...state.claims},had=key in claims&&progressLocal(state).get(key)?.state==='claimed';
+ if(had)delete claims[key];else claims[key]={no,at:Date.now()};
+ progressNote='';progress.update({...state,claims});renderPlan();renderProgress();
+ const ok=await progress.sync();if(!ok&&!had)progressNote=`還沒傳出去：其他組暫時看不到你們要鑽 ${no}，恢復連線後會自動補傳。`;
+ renderPlan();renderProgress();
+}
+// 開孔前先問最新進度（最多等 2.5 秒），別組已經要鑽、在鑽或鑽完就先提醒。
+async function clearToDrill(no){
+ if(!progress.state||!no)return true;
+ const other=othersByHole(progress.state,Date.now()).get(holeKey(no));
+ return !inTheWay(other,progress.state.team)||confirm(`${otherText(no,other)}。\n還是要開 ${no} 嗎？`);
+}
+const freshProgress=()=>progress.state?Promise.race([progress.sync(),new Promise(r=>setTimeout(r,2500))]):null;
+const planPoints=()=>{const points=planStatus(drillPlan.points,drillingHoles),state=progress?.state;return state?withLive(points,state,progressLocal(state),Date.now()):points;};
 async function importPlan(file){
  try{
   const points=parsePlan(await file.text()),plan={name:file.name,importedAt:Date.now(),points},before=drillPlan?.points.length;
   const storage=safeGetLocalStorage();if(!storage)throw Error('這個瀏覽器不能儲存孔位');storage.setItem(projectKey(DRILLING_PLAN_KEY,currentProject),storePlan(plan));
-  loadPlan();renderPlan();$('planStatus').textContent=`已匯入 ${points.length} 孔（${points[0].no}～${points.at(-1).no}）${before?`，取代原本的 ${before} 孔；已寫的鑽探紀錄不受影響`:''}`;
+  const known=planCounts(planStatus(points,[]));
+  loadPlan();renderPlan();$('planStatus').textContent=`已匯入 ${points.length} 孔（${points[0].no}～${points.at(-1).no}）${known.done+known.drilling?`，帶入進度：完成 ${known.done}、鑽探中 ${known.drilling}`:''}${before?`，取代原本的 ${before} 孔；已寫的鑽探紀錄不受影響`:''}`;
  }catch(error){$('planStatus').textContent='未匯入：'+error.message+(drillPlan?'。原本的孔位還在':'');}
+}
+// 把全部孔位的進度交給同事（老闆 12-23）：同事在自己的 App 匯入就看得到，GIS 也能開。先試分享選單，不行就下載。
+async function sharePlanProgress(){
+ if(!drillPlan)return;
+ const now=new Date(),two=n=>String(n).padStart(2,'0'),name=`孔位進度_${projectInfo(currentProject).shortName}_${now.getFullYear()}${two(now.getMonth()+1)}${two(now.getDate())}_${two(now.getHours())}${two(now.getMinutes())}.csv`;
+ const points=planPoints(),counts=planCounts(points),off=holesOffPlan(points,drillingHoles).length;
+ const file=new File([progressCsv(points,{dateOf:h=>h.workDay,depthOf:holeDepth})],name,{type:'text/csv'}),say=how=>{$('planStatus').textContent=`${how}：完成 ${counts.done}、鑽探中 ${counts.drilling}、未鑽 ${counts.todo}${off?`。另有 ${off} 孔的孔號不在圖上，沒有放進去`:''}`;};
+ try{if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:name});say('已交出進度');return;}}catch(error){if(error.name==='AbortError')return;}
+ downloadBlob(file,name);say('已下載進度 CSV');
 }
 // 篩選孔位（老闆 12-22）：先開孔後補打點時，看得出哪些還沒打。沒選到的孔縮成淡點，保留相對位置。
 function renderPlanFilters(points){
@@ -1409,12 +1493,13 @@ function renderPlanFilters(points){
  return shown;
 }
 function renderPlan(){
- const on=!!drillPlan;$('planBody').hidden=!on;$('planIntro').hidden=on;$('planImport').textContent=on?'換一份孔位 CSV':'匯入孔位 CSV';
- $('planNote').textContent=on?`${drillPlan.name}，${new Date(drillPlan.importedAt).toLocaleDateString('zh-TW')} 匯入。孔位只存在這支手機，不在 .tar 備份裡；進度只算這支手機上的鑽探孔。`:'';
+ const on=!!drillPlan;$('planBody').hidden=!on;$('planIntro').hidden=on;$('planImport').textContent=on?'換一份孔位／進度 CSV':'匯入孔位 CSV';$('planShare').hidden=!on;
+ $('planNote').textContent=on?`${drillPlan.name}，${new Date(drillPlan.importedAt).toLocaleDateString('zh-TW')} 匯入。孔位只存在這支手機，不在 .tar 備份裡；${!progress?.state&&drillPlan.points.some(p=>p.progress)?'進度是匯入檔案當時的，加上這支手機上的鑽探孔；同一孔以這支手機的紀錄為準':progress?.state?'進度包含各組共用的孔':'進度只算這支手機上的鑽探孔'}。`:'';
  if(!on)return;
- const points=planStatus(drillPlan.points,drillingHoles),counts=planCounts(points);
+ const points=planPoints(),counts={...planCounts(points),claimed:points.filter(p=>p.state==='claimed').length};
+ document.querySelector('#planLegend [data-state="claimed"]').hidden=!progress?.state;
  for(const [state,label] of Object.entries(PLAN_STATES))$('plan-'+state).textContent=`${label} ${counts[state]}`;
- $('planMap').setAttribute('aria-label',`孔位圖，共 ${counts.total} 孔，完成 ${counts.done}，鑽探中 ${counts.drilling}，未鑽 ${counts.todo}`);
+ $('planMap').setAttribute('aria-label',`孔位圖，共 ${counts.total} 孔，完成 ${counts.done}，鑽探中 ${counts.drilling}，${counts.claimed?`準備鑽 ${counts.claimed}，`:''}未鑽 ${counts.todo}`);
  const shown=renderPlanFilters(points);
  drillMap.setPoints(points.map(p=>({...p,dim:!shown.includes(p),missing:PLAN_FILTERS.missing(p)})));drillMap.setPosition(planMe);
  const here=$('planHere');here.hidden=!planMe;
@@ -1425,8 +1510,9 @@ function renderPlan(){
  if(!point){box.replaceChildren(text('p','點圖上的孔，可以看孔號、座標和進度。'));return;}
  const depth=drillDepth(point,point.hole?.elevation,projectInfo(currentProject).targetM);
  const go=text('button',point.hole?'打開這孔的紀錄':`開 ${point.no} 的鑽探紀錄`);go.type='button';go.id='planOpen';
+ const claim=progress?.state&&!point.hole&&(point.state==='todo'||point.ownClaim)?text('button',point.ownClaim?`取消占孔 ${point.no}`:`我們要鑽 ${point.no}（先占孔）`):null;if(claim){claim.type='button';claim.id='planClaim';claim.onclick=()=>toggleClaim(point.no);}
  go.onclick=()=>{if(point.hole)openDrillingHole(point.hole.id);else runDrilling(()=>openNewHole(point.no));};
- box.replaceChildren(text('strong',`${point.no} · ${PLAN_STATES[point.state]}${point.hole?isSurveyed(point.hole,point)?' · 已打點':' · 缺打點':''}`),...depth?[text('p',drillTargetText(depth))]:[],text('p',`東距 ${point.x.toFixed(2)}　北距 ${point.y.toFixed(2)}（TWD97）`),...planMe?[text('p',`從你的位置往${directionTo(planMe,point)}方 ${Math.round(distanceTo(planMe,point))} 公尺`)]:[],go);
+ box.replaceChildren(text('strong',`${point.no} · ${PLAN_STATES[point.state]}${isSurveyed(point.hole,point)?' · 已打點':PLAN_FILTERS.missing(point)?' · 缺打點':''}`),...point.other?[text('p',otherText(point.no,point.other))]:!point.hole&&!point.ownClaim&&point.state!=='todo'?[text('p','進度來自匯入的 CSV，這支手機沒有這孔的紀錄。')]:[],...depth?[text('p',drillTargetText(depth))]:[],text('p',`東距 ${point.x.toFixed(2)}　北距 ${point.y.toFixed(2)}（TWD97）`),...claim?[claim]:[],...planMe?[text('p',`從你的位置往${directionTo(planMe,point)}方 ${Math.round(distanceTo(planMe,point))} 公尺`)]:[],go);
 }
 // The arrow turns with the phone when there is a compass; without one it is drawn on the north-up map's terms.
 function renderPlanGuide(){
@@ -1473,8 +1559,10 @@ async function openNewHole(plannedNo){
  // 老闆 12-22：忘了開始新一天就開孔。工作日不是今天時先問；取消＝照舊記在原工作日（補登舊資料時用）。
  const today=localDay();
  if(activeDay!==today&&confirm(`工作日還是 ${activeDay}，今天是 ${today}。\n按「確定」：先開始新一天（${today}）再開孔。\n按「取消」：照舊記在 ${activeDay}。`)){await changeDay(today);if(activeDay!==today)return;}
- const last=[...drillingHoles].sort((a,b)=>a.createdAt-b.createdAt).at(-1);
- const hole=newHole({id:crypto.randomUUID(),projectId:currentProject,holeNo:plannedNo??(last?nextFreeHoleNo(last.holeNo,drillingHoles):drillPlan?.points[0].no??'A01'),workDay:activeDay,siteName:readOptionalSetting(projectKey(DRILLING_SITE_KEY,currentProject))||'',tool:last?.tool??'',weather:last?.workDay===activeDay?last.weather:'',now:Date.now()});
+ await freshProgress();
+ const last=[...drillingHoles].sort((a,b)=>a.createdAt-b.createdAt).at(-1),taken=progress.state?[...othersByHole(progress.state,Date.now()).values()].map(o=>({holeNo:o.no})):[];
+ const holeNo=plannedNo??(last?nextFreeHoleNo(last.holeNo,[...drillingHoles,...taken]):drillPlan?.points[0].no??'A01');if(!await clearToDrill(holeNo))return;
+ const hole=newHole({id:crypto.randomUUID(),projectId:currentProject,holeNo,workDay:activeDay,siteName:readOptionalSetting(projectKey(DRILLING_SITE_KEY,currentProject))||'',tool:last?.tool??'',weather:last?.workDay===activeDay?last.weather:'',now:Date.now()});
  await saveDrillingHole(hole);openDrillingHole(hole.id);drillingSay(`已開新孔 ${holeName(hole)}；輸入第一層的底部深度`);
 }
 function readLayerDraft(id){
@@ -1502,7 +1590,7 @@ function closeDrillingHole(){
  drillingOpenId=null;drillingForm=emptyLayerForm();drillingSuggestMode='next';try{safeGetLocalStorage()?.removeItem(projectKey(DRILLING_OPEN_KEY,currentProject));}catch{}
  renderDrilling();tab('holes');window.scrollTo(0,0);
 }
-function renderDrilling(){if(!$('drillingMonitoring'))return;const open=!!drillingHole();const last=lastWorkedHole(drillingHoles);$('drillingStart').hidden=open;$('drillingEditor').hidden=!open;$('drillingResume').hidden=!last;if(last)$('drillingResume').textContent=`繼續上一孔 ${holeName(last)}`;renderPlan();renderDrillingList();renderDrillingEditor();renderDrillingExport();renderDrillingBackup();}
+function renderDrilling(){if(!$('drillingMonitoring'))return;const open=!!drillingHole();const last=lastWorkedHole(drillingHoles);$('drillingStart').hidden=open;$('drillingEditor').hidden=!open;$('drillingResume').hidden=!last;if(last)$('drillingResume').textContent=`繼續上一孔 ${holeName(last)}`;renderPlan();renderProgress();renderDrillingList();renderDrillingEditor();renderDrillingExport();renderDrillingBackup();}
 function renderDrillingList(){
  const holes=sortHoles(drillingHoles),dup=duplicateHoleNos(holes);
  const key=JSON.stringify(holes.map(h=>[h.id,h.holeNo,h.workDay,h.status,holeDepth(h),h.layers.length,representativePhoto(h)??null,holeDraftPending(h)]));
@@ -2321,7 +2409,7 @@ function renderDrillingBackup(){
 async function removeDrillingHole(){
  const hole=drillingHole();if(!hole)return;
  if(!confirm(`刪除孔 ${holeName(hole)} 和它的 ${hole.layers.length} 層紀錄？無法復原。土芯照不會刪除，仍保存在 App 內，完整備份 .tar 會包含它。`))return;
- await drillingSaving;await deleteHole(hole.id);drillingHoles=drillingHoles.filter(h=>h.id!==hole.id);
+ await drillingSaving;await deleteHole(hole.id);drillingHoles=drillingHoles.filter(h=>h.id!==hole.id);shareProgressSoon();
  try{safeGetLocalStorage()?.removeItem(drillingDraftKey(hole.id));}catch{}
  closeDrillingHole();drillingSay(`已刪除孔 ${holeName(hole)}；土芯照仍保存在 App 內，完整備份 .tar 會包含它`);
 }
