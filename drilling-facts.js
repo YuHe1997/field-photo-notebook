@@ -3,7 +3,7 @@
 // 要素依專業鑽探紀錄整理：荷蘭 KNA 考古標準鑽孔描述法（ASB，以 NEN 5104 為本）、USDA 土壤野外描述手冊、
 // 花蓮七腳川遺址鑽探紀錄（台灣實例）。整理稿見 .yuhe/drill-facts-research.md。
 // 判斷「已寫到」：備註裡的句子在五案資料庫屬於 facets 的分類，或命中 has 的用詞。
-// 點要素出現的寫法：先列本案自己寫過的同類句子，再列標準寫法（seeds），最後五案資料庫（pool 用詞再篩一次）。
+// 點要素出現的寫法：先列固定分級詞，再列本案自己寫過的同類句子、標準寫法（seeds），最後五案資料庫（pool 用詞再篩一次）。
 import {noteFacets,facetPhrases} from './drilling-suggest.js';
 import {expandPhrase} from './drilling-phrases.js';
 import {choices} from './drilling-form.js';
@@ -65,10 +65,10 @@ export function drillFactChecklist({note='',holes=[],limit=8}={}){
   const f=DRILL_FACTS.find(x=>x.key===key);if(!f)return [];
   const facets=[...f.facets,...(f.from?[f.from]:[])],fit=t=>!f.pool||f.pool.test(t);
   const pool=facets.flatMap(x=>facetPhrases(x,{note:s,holes})).filter(fit),written=new Set(Array.isArray(holes)?choices(holes,'note'):[]);
-  // 本案自己寫過的排最前（老闆自己的用詞），再來標準寫法，最後五案資料庫。
+  // 固定分級詞最前（跨孔用詞一致），再來本案自己寫過的、標準寫法，最後同義詞庫和五案資料庫。
   const own=pool.filter(t=>written.has(t));
   const seen=new Set(),out=[];
-  for(const t of [...own,...f.seeds,...PRESET_TRAITS.filter(x=>x.facet===key).flatMap(x=>x.pro),...pool]){
+  for(const t of [...LAYER_GRADES.filter(g=>g.facet===key).flatMap(g=>g.options.map(([,phrase])=>phrase)),...own,...f.seeds,...PRESET_TRAITS.filter(x=>x.facet===key).flatMap(x=>x.pro),...pool]){
    if(seen.has(t)||s.includes(t))continue;
    seen.add(t);out.push(t);
    if(out.length>=limit)break;
@@ -78,140 +78,88 @@ export function drillFactChecklist({note='',holes=[],limit=8}={}){
  return {items,options};
 }
 
-// 本案常見土層（老闆 12-22：把這次工作具代表性的土層歸納出來，點一下帶入，每次描述略有不同）。
-// 從本機這個專案已記的層歸納，不寫死任何案子的資料（repo 是公開的）：同土色＋土質的層算一類，
-// 收集各孔備註裡能通用的短句，依要素分好；組描述時每個要素抽一句，所以每次說法不同但都是自己寫過的話。
-const PRESET_ORDER=['鬆緊','含水','結構','包含物','斑紋','遺物'];
-// 跟深度、上下層、當天天氣綁在一起的句子搬到別孔會失真，不收。
-const PRESET_CONTEXT=/上層|下層|上方|下方|同上|同樣|提高|增加|降低|轉為|轉變|轉黃|轉深|此孔|本孔|該孔|車道|前日|降雨|以下|以上|處有|處發現|公分|cm|整體/;
-const MUNSELL_IN_TEXT=/\d+(?:\.\d+)?(?:R|YR|Y|GY|G|BG|B|PB|P|RP|N)\s?\d+(?:\.\d+)?\/\d+/gi;
-// 12-23 下架的詞庫句子（鑽探土樣判斷不了，或用詞有誤）：已經存進備註的不動，但不再從備註學回來。
-const RETIRED=new Set('粒徑一致，淘選良好|粒徑均一|粒徑大小相近|組成均勻，未見明顯分選|具次角塊狀構造|土塊稜角不明顯|團粒結構發育明顯|團粒構造發達|土壤呈團粒狀，粒間孔隙明顯|土體壓密，孔隙少|壓實程度高，鑽進阻力較大|可見現生植物根系|偶見植物根痕|無文化遺物出土|未見明顯文化現象|氧化還原斑紋明顯|具紅褐色氧化鐵斑與黑褐色錳斑|可見鐵錳氧化斑紋|可見鐵錳結核與斑紋|呈濕軟狀態|夾少量細礫'.split(/[|，]/));
-export function presetClauses(note){
- return String(note??'').split(/[，,。；;！!？?\n]+/).map(s=>s.trim().replace(/^(同時|此外|另有|另|也|並|且|而)/,'')).filter(s=>{
-  if(/^除了/.test(s)||s.length<3||s.length>30||PRESET_CONTEXT.test(s)||RETIRED.has(s))return false;
-  return !/[0-9０-９]/.test(s.replace(MUNSELL_IN_TEXT,''));
- });
-}
-// 判斷先後：斑紋（膠結、鐵錳）和夾雜物先認，否則「夾雜灰色黏土」會因「黏」被當成鬆緊。
-const PRESET_DETECT=['遺物','斑紋','包含物','含水','鬆緊','結構'];
-const MIXED_IN=/(夾雜|混雜|摻雜|夾有|混有).*(灰|砂|石|根|礫)/;
-// 帶逗號的詞庫句子存進備註後會被拆開，半句也要認得出來自哪個特性。
-const fromLibrary=(t,clause)=>t.pro.some(p=>p===clause||p.split('，').includes(clause));
-const presetFacet=clause=>{
- // 從這個詞庫填進去的句子，下次歸納時認回原來的要素。
- const known=PRESET_TRAITS.find(t=>fromLibrary(t,clause));if(known)return known.facet;
- const bare=clause.replace(MUNSELL_IN_TEXT,'');
- const key=!/膠結|鐵錳|斑/.test(bare)&&MIXED_IN.test(bare)?'包含物':PRESET_DETECT.find(k=>DRILL_FACTS.find(f=>f.key===k).has.test(bare));
- // 遺物只收「未見…」這種通用說法；見到陶片要現場寫清楚。
- return key==='遺物'&&!/未見/.test(clause)?null:key??null;
-};
-// distanceOf(孔)＝離正在記的這孔幾公尺（不知道就回 null）；有給就由近到遠排（老闆 12-24），沒有距離的排最後、照孔數。
+// 同義寫法詞庫：只供點要素時挑字，排在分級詞和標準寫法後面。
+export const PRESET_TRAITS=Object.freeze([
+ {facet:'鬆緊',key:'緊實',pro:['質地緊密','土體緊實','結持性強，土體緊密','質地硬實，不易以手剝開','土體密實，手壓不易變形','土體緊密堅實','結持緊實','質地密實，指壓不易下陷','土質緊實，需施力方能剝開','鑽進時阻力明顯','土體堅實，鑽頭推進緩慢','手指難以壓入土體','需用力扳折方能破開','土體壓實，下鑽費力','鑽進時需反覆施壓','下鑽時須加力方能推進','轉動採土器時阻力偏大','土塊以手掰分頗為費力','土體結合緊密，難以搓散','土樣堅硬，難以徒手捏碎','以指捏壓仍能維持塊形','土體扎實，手感偏硬','土體緻密，徒手難以捏碎','土粒間結合牢固']},
+ {facet:'鬆緊',key:'鬆散',pro:['土質疏鬆','土體鬆散','結持性弱，輕壓即碎散','質地疏鬆，易崩解','土體疏鬆，取出後易散落','質地鬆軟，手捏即碎','結構鬆散，不易成塊','土體鬆軟，指壓即下陷','顆粒間結合力弱，易散開','結持性低，取出後易崩落','土質疏鬆，鑽進容易','稍加碰觸即散落','土芯不易保持完整','下鑽省力，幾無阻力','土體鬆脆','指間輕搓即成散土','卸取土樣時多自行散開','以指輕撥即可分散','土樣經輕微搓揉即散開','土塊稍受力即碎散','土樣鬆碎，難以整塊取下','採土器旋入輕鬆省力','土粒離散，不易聚合']},
+ {facet:'鬆緊',key:'黏性',pro:['具黏性','黏著性明顯','濕時具黏著感','黏性中等至強','手捏時黏手感明顯','土質帶黏性','具明顯黏著性','濕潤時易黏附於手指','略帶黏性','黏性中等','黏性中等，略沾指','搓揉後略黏附指面','指間按壓後有附著感','指腹捏合時略有沾黏感','手指分開時可感土粒牽黏','土樣易附著於指腹','搓揉後指面留有黏附土粒','按壓後易沾染指腹','捏取時稍有黏滯感']},
+ {facet:'鬆緊',key:'可塑',pro:['可塑性高','濕時可塑性佳','可搓成細長土條而不斷裂','手捏可塑形，不易斷裂','具可塑性','可塑性中等','手捏可成形','可揉成團而不散','濕潤時可搓成土條','可搓成條狀並略為彎曲','揉捏後能維持形狀','可壓成薄片而不碎裂','受壓變形而不開裂','可揉成圓球，表面平滑','土樣受壓後能維持所塑形態','搓捻成條後仍能保持完整','揉塑後可保持一定形狀','可反覆揉捏改變形狀','搓成細條後彎折不易龜裂']},
+ // 「黏性、含水量越往下越高」是趨勢，不是乾濕程度，所以排在前面先認；整層都乾時不用。
+ {facet:'含水',key:'漸增',pro:['黏性與含水量隨深度漸增','向下漸趨濕黏','濕度與黏性均向下遞增','愈往深處愈顯濕黏','由上而下漸轉濕黏','深處較濕且黏性較強','黏性與含水量向下逐漸增加','隨深度增加而漸趨濕黏','向下水分漸多且黏性漸強','向下濕感及黏手程度逐漸增強','隨深度增加，水分與黏性均有提高','愈向深處愈濕潤黏手','含水與黏著程度均向下遞增','愈往深處水分與黏性愈高']},
+ {facet:'含水',key:'濕',pro:['含水量高','土體濕潤','呈潮濕狀態','含水量偏高，觸感濕黏','手捏可感明顯水分','土體潮濕','水分含量偏高','觸感濕潤','土質濕潤，手捏留有水痕','手握後掌面留有濕痕','土面可見濕潤光澤','輕壓即感水分滲出','濕度明顯偏高','觸感濕涼','手握可覺水分甚多','以指觸試濕感明顯','各處均有明顯濕感','擠壓時土面隱現水膜','指間擠捏可感明顯水氣']},
+ {facet:'含水',key:'微濕',pro:['略具濕度','呈微濕狀態','帶有些許水分','觸感微潮','含水量中等，略帶濕潤','土體微潤','略帶水氣','稍具濕潤感','含水量中等','呈微潤狀態','觸感略濕','觸感微涼而不沾濕手掌','手握略感濕意，不留水痕','呈稍潤狀態','濕度介於乾與濕之間','土面微帶潮意','手觸僅感些微濕意','指腹可察覺輕微濕感','土樣稍顯潮潤','土塊觸之稍有潮意','保有少許潤氣','指間捏觸僅有微弱水氣','具輕微濕意，按壓不出水']},
+ {facet:'含水',key:'乾',pro:['含水量低','土體偏乾','呈乾燥至微潤狀態','觸感乾爽，含水量少','土體乾燥','含水量偏低','水分少，質地偏乾','觸感乾燥','呈乾燥狀態','土面乾白','手搓揚起細粉','捏握全無濕意','乾燥，輕搓即成粉末','觸感乾澀','手捻幾無濕感','以指觸試未覺明顯濕意','手握不覺潮潤','土塊觸之頗為乾爽','搓捻時難以察覺水分','手感乾澀，未帶潮意']},
+ {facet:'結構',key:'團粒',pro:['具團粒狀構造','可見細小團粒','團粒結構清晰','呈細團粒狀構造','土粒聚結成團粒','具細小團粒構造','團粒大小不一','土粒團聚成小圓粒','團粒輪廓清楚可辨','輕搓即分離為細小團粒','以細小團粒為主','團粒邊緣圓鈍','土樣多由細小團粒組成','團粒粗細略有差異','土粒多聚成細小團粒','取出後呈細碎粒狀團聚','手撥可見成群細小團粒','外觀呈屑粒狀團聚']},
+ {facet:'結構',key:'塊狀',pro:['呈塊狀構造','土塊呈塊狀剝離','取出時呈塊狀','團塊構造明顯','具塊狀構造','土體呈團塊狀','剝開時呈不規則塊狀','可見大小不一之土塊','土芯斷裂成大小不等的土塊','剝開後斷面不平整','取出後斷為數塊','以中小型土塊為主','卸取土樣時多成塊分離','取出土樣以土塊為主','各土塊外形不甚規則','可分成大小相異之團塊','手剝後分成數個較小土塊','自採土器脫出時成塊斷裂','手掰後裂分為數塊土體']},
+ {facet:'結構',key:'均勻',pro:['顆粒均勻細緻','質地均質','土質均勻','顆粒細緻，分布均勻','質地均勻一致','組成單純，質地均一','手搓質感一致，顆粒均勻','質地前後一致，無明顯粗細變化','目視顆粒粗細差異甚小','指間搓捻時粗細感一致','可辨顆粒大小頗為接近，質地均勻','目視未見顆粒粗細明顯變化','指腹搓揉觸感細緻平順','手搓未覺粗粒，觸感細緻','土樣各部位質地均一','目視與手感皆細緻']},
+ {facet:'包含物',key:'根系',pro:['可見零星植物細根','含少量植物根系','零星分布細小根系','夾有植物細根','局部見細根穿入','含零星草根','植物根系少量分布','細根疏落分布','偶見乾枯細根','可見鬚根穿插土中','殘留少許植物根鬚','土中偶有纖細草根','植物根系僅分布於局部','細根在土中分布疏落','局部土團中可辨植物細根','乾枯根段零散夾於土中','混有少量枯根碎段']},
+ {facet:'包含物',key:'碎石',pro:['偶夾細小碎石','零星分布細小礫石','夾雜粒徑細小之碎石','含少量小碎石','零星可見碎石','偶見小礫石','局部夾雜碎石','碎石少量散布其中','偶含毫米級小石粒','夾有微小石屑','小石粒散見土中','碎石細小且數量稀少','手搓偶觸及小石粒','碎石僅見於局部土樣','細小石粒呈零散分布','石粒所占甚少','土中偶有小粒碎石','偶有零星細碎石屑夾雜']},
+ // 乾粉砂團不是砂粒，分開列（12-23）。
+ {facet:'包含物',key:'粉砂團',pro:['夾少許乾燥粉砂','粉砂呈小團散布','間雜淺色粉砂團','雜有乾粉砂小團','部分土團由較乾之粉砂組成','土中偶見成團之乾粉砂','偶夾粉砂質小團','局部混雜少許粉砂質土','夾雜乾燥粉砂團塊']},
+ {facet:'包含物',key:'砂',pro:['夾少量細砂粒','含些許細砂','局部可見細砂顆粒','含少量砂粒','局部夾細砂','可見零星砂粒','砂粒少量混雜其中','略含細砂','搓揉時略帶砂質感','指間可感細微砂粒','局部砂感較明顯','含零星較粗砂粒','手捻稍有砂粒感','砂粒所占甚少','砂粒疏落分布於土中','少數土塊中可見砂粒','指間搓揉偶感微細砂粒','局部混入少量較粗砂粒']},
+ {facet:'包含物',key:'灰黏土',pro:['零星夾雜灰色黏土塊','偶見灰色黏土團塊混入','局部混雜灰色黏土斑塊','夾有少量灰色黏土','可見灰色黏土塊夾雜其中','局部夾灰色黏土團塊','灰色黏土呈小塊狀混入','含少許灰色黏土塊','灰色黏土零星散布','灰色黏土呈團塊狀散布','見灰色黏土小塊嵌於土中','灰色黏土團塊大小不一','灰色黏土僅局部可見','混有零星灰色黏土碎塊','灰色黏土呈斑塊狀分布','灰色黏土呈獨立小團散見其間','少數土塊內可辨灰色黏土','灰色黏土呈不規則斑塊分布','土團間偶有灰色黏土相雜','局部夾帶灰色黏土小團','斷面局部可見灰色黏土團']},
+ {facet:'斑紋',key:'鐵錳',pro:['散布紅褐、黑褐色鐵錳斑點','鐵錳斑點零星分布，土色略顯斑駁','可見鐵錳膠結物，使土色斑駁','見鐵錳斑點','局部可見紅褐色鐵質斑紋','偶見黑褐色錳質斑點','鐵錳斑紋散布其間','土色因鐵錳斑紋而不均','紅褐色與黑褐色斑點交錯','斑紋細小而數量少','紅褐色斑紋與周圍土色對比明顯','散見針點狀黑褐色斑點','斑點使土色呈花斑狀','斑紋呈點狀至斑塊狀','紅褐與黑褐色小斑點相間','散見深褐色及紅褐色小斑','局部斑紋呈紅褐及深褐二色','疑似鐵錳斑呈點狀散布','土塊上可辨紅褐及黑褐色斑紋','褐色斑點深淺不一','斷面可見零星鏽褐色斑點','局部可見黑褐色細小斑塊']},
+ {facet:'遺物',key:'未見',pro:['未見史前遺物','未見文化遺留','未發現人工遺物','未見陶片、炭屑等文化遺留','未見遺物','未見人工遺留','未發現史前文化遺物','土芯中未見文化遺物','經檢視未見文化遺物','手檢未見陶片','本層未見遺物','未見可辨識之人工製品','經目視檢視未見史前遺物','所取土樣未見文化遺物','土樣內未見可辨識之陶片','目視所及未見人工製品','土樣檢視未見陶片或其他遺物']}
+].map(Object.freeze));
+
+// 本案常見土層：同土色＋土質算一類，不寫死任何案子的資料（repo 是公開的）。
+// distanceOf(孔)＝離正在記的這孔幾公尺（不知道就回 null）；由近到遠排，沒有距離的排最後、照孔數。
+// near＝最近的一孔；ref＝最近且寫過備註的一層，原文給人對照，不自動帶入（老闆 12-24）。
 export function layerPresets(holes,{min=2,distanceOf=()=>null}={}){
  const groups=new Map();
- for(const h of Array.isArray(holes)?holes:[]){const m=distanceOf(h);for(const l of h?.layers??[]){
-  const notation=l?.color?.notation,soil=String(l?.soil??'').trim();if(!notation||!soil)continue;
-  const key=notation+'|'+soil;let g=groups.get(key);
-  if(!g){g={key,color:l.color,soil,holes:new Set(),clauses:Object.fromEntries(PRESET_ORDER.map(k=>[k,[]]))};groups.set(key,g);}
-  g.holes.add(h.id);if(Number.isFinite(m)&&!(g.near?.m<=m))g.near={holeNo:h.holeNo,m};
-  for(const c of presetClauses(l.note)){const k=presetFacet(c);if(k&&!g.clauses[k].includes(c))g.clauses[k].push(c);}
- }}
+ for(const h of Array.isArray(holes)?holes:[]){
+  const m=distanceOf(h),known=Number.isFinite(m);
+  for(const l of h?.layers??[]){
+   const notation=l?.color?.notation,soil=String(l?.soil??'').trim(),note=String(l?.note??'').trim();if(!notation||!soil)continue;
+   const key=notation+'|'+soil;let g=groups.get(key);
+   if(!g){g={key,color:l.color,soil,holes:new Set(),near:null,ref:null};groups.set(key,g);}
+   g.holes.add(h.id);
+   if(known&&!(g.near?.m<=m))g.near={holeNo:h.holeNo,m};
+   if(known&&note&&!(g.ref?.m<=m))g.ref={holeNo:h.holeNo,m,note};
+  }
+ }
  const far=g=>g.near?Math.round(g.near.m):Infinity;
- return [...groups.values()].map(g=>({...g,count:g.holes.size,holes:undefined})).filter(g=>g.count>=min)
+ return [...groups.values()].map(({holes:found,...g})=>({...g,count:found.size})).filter(g=>g.count>=min)
   .sort((a,b)=>(far(a)===far(b)?0:far(a)-far(b))||b.count-a.count||a.key.localeCompare(b.key));
 }
-// 專業片語庫（老闆 12-22：快捷土層要更多元、更專業，不只自己寫過的話）。
-// 每個「特性」有偵測用詞和一組同義的專業寫法；一類土層的句子裡出現哪些特性，才會用那些特性的寫法，
-// 不會憑空加上沒觀察到的東西。同一組互斥的特性（緊實／鬆散、濕／微濕／乾）只取這類土層裡出現最多次的那個。
-// 用詞依 USDA 野外土壤描述（結持性、構造、氧化還原斑紋）與台灣考古鑽探紀錄的慣用說法整理。
-export const PRESET_TRAITS=Object.freeze([
- {facet:'鬆緊',key:'緊實',group:'緊鬆',test:/緊密|緊實|硬實|壓實|堅硬|難以下鑽|密實/,pro:['質地緊密','土體緊實','結持性強，土體緊密','質地硬實，不易以手剝開','土體密實，手壓不易變形','土體緊密堅實','結持緊實','質地密實，指壓不易下陷','土質緊實，需施力方能剝開','鑽進時阻力明顯','土體堅實，鑽頭推進緩慢','手指難以壓入土體','需用力扳折方能破開','土體壓實，下鑽費力','鑽進時需反覆施壓','下鑽時須加力方能推進','轉動採土器時阻力偏大','土塊以手掰分頗為費力','土體結合緊密，難以搓散','土樣堅硬，難以徒手捏碎','以指捏壓仍能維持塊形','土體扎實，手感偏硬','土體緻密，徒手難以捏碎','土粒間結合牢固']},
- {facet:'鬆緊',key:'鬆散',group:'緊鬆',test:/鬆散|鬆軟|易崩|易碎|崩散|崩解|疏鬆|密度不高|較軟/,pro:['土質疏鬆','土體鬆散','結持性弱，輕壓即碎散','質地疏鬆，易崩解','土體疏鬆，取出後易散落','質地鬆軟，手捏即碎','結構鬆散，不易成塊','土體鬆軟，指壓即下陷','顆粒間結合力弱，易散開','結持性低，取出後易崩落','土質疏鬆，鑽進容易','稍加碰觸即散落','土芯不易保持完整','下鑽省力，幾無阻力','土體鬆脆','指間輕搓即成散土','卸取土樣時多自行散開','以指輕撥即可分散','土樣經輕微搓揉即散開','土塊稍受力即碎散','土樣鬆碎，難以整塊取下','採土器旋入輕鬆省力','土粒離散，不易聚合']},
- {facet:'鬆緊',key:'黏性',test:/黏|沾染/,pro:['具黏性','黏著性明顯','濕時具黏著感','黏性中等至強','手捏時黏手感明顯','土質帶黏性','具明顯黏著性','濕潤時易黏附於手指','略帶黏性','黏性中等','黏性中等，略沾指','搓揉後略黏附指面','指間按壓後有附著感','指腹捏合時略有沾黏感','手指分開時可感土粒牽黏','土樣易附著於指腹','搓揉後指面留有黏附土粒','按壓後易沾染指腹','捏取時稍有黏滯感']},
- {facet:'鬆緊',key:'可塑',test:/可塑|成形|搓/,pro:['可塑性高','濕時可塑性佳','可搓成細長土條而不斷裂','手捏可塑形，不易斷裂','具可塑性','可塑性中等','手捏可成形','可揉成團而不散','濕潤時可搓成土條','可搓成條狀並略為彎曲','揉捏後能維持形狀','可壓成薄片而不碎裂','受壓變形而不開裂','可揉成圓球，表面平滑','土樣受壓後能維持所塑形態','搓捻成條後仍能保持完整','揉塑後可保持一定形狀','可反覆揉捏改變形狀','搓成細條後彎折不易龜裂']},
- // 「黏性、含水量越往下越高」是趨勢，不是乾濕程度，所以排在前面先認；整層都乾時不用。
- {facet:'含水',key:'漸增',not:'乾',test:/(越|愈)(往下|深|至深)|隨深度|向下|往下|遞增|漸增|由上而下/,pro:['黏性與含水量隨深度漸增','向下漸趨濕黏','濕度與黏性均向下遞增','愈往深處愈顯濕黏','由上而下漸轉濕黏','深處較濕且黏性較強','黏性與含水量向下逐漸增加','隨深度增加而漸趨濕黏','向下水分漸多且黏性漸強','向下濕感及黏手程度逐漸增強','隨深度增加，水分與黏性均有提高','愈向深處愈濕潤黏手','含水與黏著程度均向下遞增','愈往深處水分與黏性愈高']},
- {facet:'含水',key:'濕',group:'乾濕',test:/含水量高|含水量偏高|濕黏|濕軟|水分多|飽水|很濕/,pro:['含水量高','土體濕潤','呈潮濕狀態','含水量偏高，觸感濕黏','手捏可感明顯水分','土體潮濕','水分含量偏高','觸感濕潤','土質濕潤，手捏留有水痕','手握後掌面留有濕痕','土面可見濕潤光澤','輕壓即感水分滲出','濕度明顯偏高','觸感濕涼','手握可覺水分甚多','以指觸試濕感明顯','各處均有明顯濕感','擠壓時土面隱現水膜','指間擠捏可感明顯水氣']},
- {facet:'含水',key:'微濕',group:'乾濕',test:/些微水氣|微濕|略為潮濕|稍高|略高|微潮|潮濕/,pro:['略具濕度','呈微濕狀態','帶有些許水分','觸感微潮','含水量中等，略帶濕潤','土體微潤','略帶水氣','稍具濕潤感','含水量中等','呈微潤狀態','觸感略濕','觸感微涼而不沾濕手掌','手握略感濕意，不留水痕','呈稍潤狀態','濕度介於乾與濕之間','土面微帶潮意','手觸僅感些微濕意','指腹可察覺輕微濕感','土樣稍顯潮潤','土塊觸之稍有潮意','保有少許潤氣','指間捏觸僅有微弱水氣','具輕微濕意，按壓不出水']},
- {facet:'含水',key:'乾',group:'乾濕',test:/乾燥|含水量低|較低|偏乾|稍乾|乾硬/,pro:['含水量低','土體偏乾','呈乾燥至微潤狀態','觸感乾爽，含水量少','土體乾燥','含水量偏低','水分少，質地偏乾','觸感乾燥','呈乾燥狀態','土面乾白','手搓揚起細粉','捏握全無濕意','乾燥，輕搓即成粉末','觸感乾澀','手捻幾無濕感','以指觸試未覺明顯濕意','手握不覺潮潤','土塊觸之頗為乾爽','搓捻時難以察覺水分','手感乾澀，未帶潮意']},
- {facet:'結構',key:'團粒',test:/團粒/,pro:['具團粒狀構造','可見細小團粒','團粒結構清晰','呈細團粒狀構造','土粒聚結成團粒','具細小團粒構造','團粒大小不一','土粒團聚成小圓粒','團粒輪廓清楚可辨','輕搓即分離為細小團粒','以細小團粒為主','團粒邊緣圓鈍','土樣多由細小團粒組成','團粒粗細略有差異','土粒多聚成細小團粒','取出後呈細碎粒狀團聚','手撥可見成群細小團粒','外觀呈屑粒狀團聚']},
- {facet:'結構',key:'塊狀',test:/塊狀|團塊/,pro:['呈塊狀構造','土塊呈塊狀剝離','取出時呈塊狀','團塊構造明顯','具塊狀構造','土體呈團塊狀','剝開時呈不規則塊狀','可見大小不一之土塊','土芯斷裂成大小不等的土塊','剝開後斷面不平整','取出後斷為數塊','以中小型土塊為主','卸取土樣時多成塊分離','取出土樣以土塊為主','各土塊外形不甚規則','可分成大小相異之團塊','手剝後分成數個較小土塊','自採土器脫出時成塊斷裂','手掰後裂分為數塊土體']},
- {facet:'結構',key:'均勻',test:/均勻|均一|細緻|均質/,pro:['顆粒均勻細緻','質地均質','土質均勻','顆粒細緻，分布均勻','質地均勻一致','組成單純，質地均一','手搓質感一致，顆粒均勻','質地前後一致，無明顯粗細變化','目視顆粒粗細差異甚小','指間搓捻時粗細感一致','可辨顆粒大小頗為接近，質地均勻','目視未見顆粒粗細明顯變化','指腹搓揉觸感細緻平順','手搓未覺粗粒，觸感細緻','土樣各部位質地均一','目視與手感皆細緻']},
- {facet:'包含物',key:'根系',test:/根/,pro:['可見零星植物細根','含少量植物根系','零星分布細小根系','夾有植物細根','局部見細根穿入','含零星草根','植物根系少量分布','細根疏落分布','偶見乾枯細根','可見鬚根穿插土中','殘留少許植物根鬚','土中偶有纖細草根','植物根系僅分布於局部','細根在土中分布疏落','局部土團中可辨植物細根','乾枯根段零散夾於土中','混有少量枯根碎段']},
- {facet:'包含物',key:'碎石',test:/碎石|礫|小石/,pro:['偶夾細小碎石','零星分布細小礫石','夾雜粒徑細小之碎石','含少量小碎石','零星可見碎石','偶見小礫石','局部夾雜碎石','碎石少量散布其中','偶含毫米級小石粒','夾有微小石屑','小石粒散見土中','碎石細小且數量稀少','手搓偶觸及小石粒','碎石僅見於局部土樣','細小石粒呈零散分布','石粒所占甚少','土中偶有小粒碎石','偶有零星細碎石屑夾雜']},
- // 乾粉砂團不是砂粒，分開列（12-23）。
- {facet:'包含物',key:'粉砂團',test:/粉砂/,pro:['夾少許乾燥粉砂','粉砂呈小團散布','間雜淺色粉砂團','雜有乾粉砂小團','部分土團由較乾之粉砂組成','土中偶見成團之乾粉砂','偶夾粉砂質小團','局部混雜少許粉砂質土','夾雜乾燥粉砂團塊']},
- {facet:'包含物',key:'砂',test:/砂粒|粉砂|粗砂|細砂/,pro:['夾少量細砂粒','含些許細砂','局部可見細砂顆粒','含少量砂粒','局部夾細砂','可見零星砂粒','砂粒少量混雜其中','略含細砂','搓揉時略帶砂質感','指間可感細微砂粒','局部砂感較明顯','含零星較粗砂粒','手捻稍有砂粒感','砂粒所占甚少','砂粒疏落分布於土中','少數土塊中可見砂粒','指間搓揉偶感微細砂粒','局部混入少量較粗砂粒']},
- {facet:'包含物',key:'灰黏土',test:/灰色黏土|灰土|灰色/,pro:['零星夾雜灰色黏土塊','偶見灰色黏土團塊混入','局部混雜灰色黏土斑塊','夾有少量灰色黏土','可見灰色黏土塊夾雜其中','局部夾灰色黏土團塊','灰色黏土呈小塊狀混入','含少許灰色黏土塊','灰色黏土零星散布','灰色黏土呈團塊狀散布','見灰色黏土小塊嵌於土中','灰色黏土團塊大小不一','灰色黏土僅局部可見','混有零星灰色黏土碎塊','灰色黏土呈斑塊狀分布','灰色黏土呈獨立小團散見其間','少數土塊內可辨灰色黏土','灰色黏土呈不規則斑塊分布','土團間偶有灰色黏土相雜','局部夾帶灰色黏土小團','斷面局部可見灰色黏土團']},
- {facet:'斑紋',key:'鐵錳',test:/膠結|鐵錳|斑/,pro:['散布紅褐、黑褐色鐵錳斑點','鐵錳斑點零星分布，土色略顯斑駁','可見鐵錳膠結物，使土色斑駁','見鐵錳斑點','局部可見紅褐色鐵質斑紋','偶見黑褐色錳質斑點','鐵錳斑紋散布其間','土色因鐵錳斑紋而不均','紅褐色與黑褐色斑點交錯','斑紋細小而數量少','紅褐色斑紋與周圍土色對比明顯','散見針點狀黑褐色斑點','斑點使土色呈花斑狀','斑紋呈點狀至斑塊狀','紅褐與黑褐色小斑點相間','散見深褐色及紅褐色小斑','局部斑紋呈紅褐及深褐二色','疑似鐵錳斑呈點狀散布','土塊上可辨紅褐及黑褐色斑紋','褐色斑點深淺不一','斷面可見零星鏽褐色斑點','局部可見黑褐色細小斑塊']},
- {facet:'遺物',key:'未見',test:/未見/,pro:['未見史前遺物','未見文化遺留','未發現人工遺物','未見陶片、炭屑等文化遺留','未見遺物','未見人工遺留','未發現史前文化遺物','土芯中未見文化遺物','經檢視未見文化遺物','手檢未見陶片','本層未見遺物','未見可辨識之人工製品','經目視檢視未見史前遺物','所取土樣未見文化遺物','土樣內未見可辨識之陶片','目視所及未見人工製品','土樣檢視未見陶片或其他遺物']}
+// 固定分級詞（老闆 12-24：同樣的土要用同樣的詞，才能跨孔對比；取代 12-22 的隨機換說法）。
+// 每列只選一級，依這裡的順序寫進備註；how＝怎麼判斷這一級。用詞與斑紋比例依 USDA 野外描述簡化。
+const amounts=name=>[['未見','未見'+name],['少量','夾少量'+name],['多量','夾多量'+name]];
+export const LAYER_GRADES=Object.freeze([
+ {label:'鬆緊',facet:'鬆緊',how:'鬆散＝取出就散；稍緊＝輕捏即碎；緊實＝用力捏才碎；硬實＝徒手難捏碎',options:[['鬆散','土質鬆散'],['稍緊','土質稍緊'],['緊實','土質緊實'],['硬實','土質硬實']]},
+ {label:'黏性',facet:'鬆緊',how:'加水揉軟後兩指捏開：無＝不沾；弱＝略沾一指；中＝沾兩指；強＝拉開會牽黏',options:[['無','無黏性'],['弱','黏性弱'],['中','黏性中等'],['強','黏性強']]},
+ {label:'手感',how:'搓揉時：細滑＝像麵粉；帶砂感＝沙沙的，摸得到顆粒',options:[['細滑','搓揉觸感細滑'],['帶砂感','搓揉帶砂感']]},
+ {label:'濕度',facet:'含水',how:'乾燥＝沒有濕意；微濕＝微涼不沾手；潮濕＝手上留濕痕；飽水＝捏得出水',options:[['乾燥','土體乾燥'],['微濕','土體微濕'],['潮濕','土體潮濕'],['飽水','土體飽水']]},
+ {label:'向下',facet:'含水',options:[['越深越濕黏','黏性與含水量隨深度漸增']]},
+ {label:'結構',facet:'結構',options:[['團粒','呈團粒狀結構'],['塊狀','呈塊狀結構'],['無明顯','無明顯結構']]},
+ {label:'鐵錳斑紋',facet:'斑紋',how:'占土面比例：少量＝不到 2%；中量＝2～20%；多量＝超過 20%',options:[['未見','未見鐵錳斑紋'],['少量','鐵錳斑紋少量'],['中量','鐵錳斑紋中量'],['多量','鐵錳斑紋多量']]},
+ {label:'灰黏土塊',facet:'包含物',options:amounts('灰色黏土塊')},
+ {label:'碎石',facet:'包含物',options:amounts('碎石')},
+ {label:'砂粒',facet:'包含物',options:amounts('砂粒')},
+ {label:'根系',facet:'包含物',options:amounts('植物根系')},
+ {label:'遺物',facet:'遺物',options:[['未見','未見文化遺物']]}
 ].map(Object.freeze));
-// 「未見砂粒…」「無根系」是說沒有，不能當成有這個特性（遺物的「未見」例外，那本身就是特性）。
-const NEGATED=/未見|未發現|無明顯|沒有|不含|^無/;
-const traitOf=(facet,clause)=>PRESET_TRAITS.find(t=>t.facet===facet&&fromLibrary(t,clause))??(facet!=='遺物'&&NEGATED.test(clause)?null:PRESET_TRAITS.find(t=>t.facet===facet&&t.test.test(clause.replace(MUNSELL_IN_TEXT,''))));
-// 現場這一層可能和以前記的不同（老闆 12-22：5Y 4/2 沒有疏鬆、乾燥可選）：互斥組可以直接指定，指定的一定寫進描述。
-export const PRESET_WANTS=Object.freeze([
- {group:'緊鬆',options:[['緊實','緊實'],['鬆散','疏鬆']]},
- {group:'乾濕',options:[['乾','乾燥'],['微濕','微濕'],['濕','潮濕']]}
-]);
-// 一類土層某要素可用的「特性」：自己寫過的句子歸到特性下，再補上專業寫法；互斥組只留最常見的。
-export function presetTraits(preset,facet){
- const counts=new Map(),own=new Map(),loose=[];
- for(const c of preset?.clauses?.[facet]??[]){
-  const t=traitOf(facet,c);
-  if(!t){loose.push(c);continue;}
-  counts.set(t,(counts.get(t)??0)+1);if(!fromLibrary(t,c))own.set(t,[...(own.get(t)??[]),c]);
+const GRADE_RANK=new Map(LAYER_GRADES.flatMap((g,row)=>g.options.map(([,phrase])=>[phrase,row])));
+// 備註本身就是唯一的狀態：切成「句子＋後面的標點」，自己寫的字原樣保留。
+const noteParts=note=>[...String(note??'').matchAll(/([^，,。；;！!？?\n]*)([，,。；;！!？?\n]+|$)/g)].filter(m=>m[0]).map(m=>({t:m[1],d:m[2]}));
+const rankOf=part=>GRADE_RANK.get(part.t.trim())??-1;
+export const chosenGrades=note=>new Set(noteParts(note).filter(p=>rankOf(p)>=0).map(p=>p.t.trim()));
+// 點一級：換掉同列原本那級；再點同一級＝拿掉。
+export function toggleGrade(note,phrase){
+ const parts=noteParts(note),row=GRADE_RANK.get(phrase),had=chosenGrades(note).has(phrase);
+ for(let i=parts.length-1;i>=0;i--)if(rankOf(parts[i])===row){
+  const [gone]=parts.splice(i,1);
+  if(i>0&&/^[，,]$/.test(parts[i-1].d))parts[i-1].d=gone.d;
  }
- const best=new Map();
- for(const [t,n] of counts)if(t.group&&(!best.has(t.group)||n>counts.get(best.get(t.group))))best.set(t.group,t);
- const want=preset?.want??{},asked=PRESET_TRAITS.filter(t=>t.facet===facet&&t.group&&want[t.group]===t.key);
- for(const t of asked)best.set(t.group,t);
- // 自己寫過的句子若講到相反的情形（指定疏鬆，句子卻寫硬實），這次不用。
- const against=PRESET_TRAITS.filter(t=>t.group&&want[t.group]&&want[t.group]!==t.key),fits=c=>!against.some(t=>t.test.test(c));
- const traits=[...asked,...[...counts.keys()].filter(t=>!asked.includes(t)&&(!t.group||best.get(t.group)===t)&&!(t.not&&[...best.values()].some(b=>b.key===t.not)))].map(t=>({key:t.key,test:t.test,asked:asked.includes(t),phrases:[...new Set([...(own.get(t)??[]).filter(fits),...t.pro])]}));
- for(const c of loose.filter(fits))traits.push({key:c,test:null,phrases:[c]});
- return traits;
-}
-// 每個要素取幾個特性：鬆緊、包含物可寫兩件事，其他一件。
-const PRESET_PER_FACET={鬆緊:2,含水:2,結構:1,包含物:2,斑紋:1,遺物:1};
-// 組描述：每個要素挑特性、每個特性抽一種說法（自己的或專業的），依序接起來；avoid＝上一次組出的句子。
-export function composeLayerNote(preset,{random=Math.random,avoid=''}={}){
- const pick=list=>list[Math.floor(random()*list.length)];
- const shuffle=list=>{const a=[...list];for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
- let note='';
- for(let tries=0;tries<6;tries++){
-  const parts=[];
-  for(const facet of PRESET_ORDER){
-   const traits=presetTraits(preset,facet);if(!traits.length)continue;
-   // 去重只在同一要素內：「灰色黏土」是包含物，不能因為前面講過黏性就被擋掉。
-   const mine=[],covered=[];let taken=0;
-   for(const t of shuffle(traits).sort((a,b)=>Number(b.asked??false)-Number(a.asked??false)||Number(a.key==='漸增')-Number(b.key==='漸增'))){
-    if(taken>=PRESET_PER_FACET[facet])break;
-    // 前面抽到的句子已經講到這個特性（例如「硬實具黏性」已含黏性），就不再重複。
-    if(t.test&&mine.some(p=>t.test.test(p)))continue;
-    // 反過來也一樣：這句不能又帶到前面已講過的特性（「黏著性明顯」之後不要再抽「硬實具黏性」）。
-    const fresh=t.phrases.filter(ph=>!covered.some(re=>re.test(ph)));if(!fresh.length)continue;
-    const phrase=pick(fresh);mine.push(phrase);parts.push(phrase);if(t.test)covered.push(t.test);taken++;
-   }
+ if(!had){
+  let before=-1;parts.forEach((p,i)=>{const r=rankOf(p);if(r>=0&&r<row)before=i;});
+  const after=parts.findIndex(p=>rankOf(p)>row);
+  if(before<0&&after>=0)parts.splice(after,0,{t:phrase,d:'，'});
+  else{
+   const at=before>=0?before:parts.length-1,prev=parts[at];let d='。';
+   if(before>=0){d=prev.d||'。';prev.d='，';}else if(prev&&!prev.d)prev.d='，';
+   parts.splice(at+1,0,{t:phrase,d});
   }
-  note=parts.length?parts.join('，')+'。':'';
-  if(note!==avoid)break;
  }
- return note;
+ return parts.map(p=>p.t+p.d).join('');
 }
-// 一次列出幾種不同的描述讓人挑（老闆 12-22：想要更多選擇，由人審核）。組不出更多不同的說法就少列。
-export function layerNoteOptions(preset,{count=12,random=Math.random,exclude=[]}={}){
- const notes=new Set(),old=new Set(exclude);
- for(let tries=0;tries<count*20&&notes.size<count;tries++){const note=composeLayerNote(preset,{random});if(note&&!old.has(note))notes.add(note);}
- return [...notes];
-}
-// 描述用過幾次（老闆 12-24：越常選的排越下面，免得每孔寫得一樣）。描述是好幾句隨機接成的，整段幾乎不會重複，所以逐句數：
-// 直接數本案各層備註裡出現幾次，不另存計數，以前的紀錄也算，改掉或刪掉的備註不算。
-const noteClauses=note=>[...new Set(String(note??'').split(/[，,。；;！!？?\n]+/).map(c=>c.trim()).filter(Boolean))];
-export function phraseUsage(holes){
- const usage=new Map();
- for(const h of Array.isArray(holes)?holes:[])for(const l of h?.layers??[])for(const c of noteClauses(l?.note))usage.set(c,(usage.get(c)??0)+1);
- return usage;
-}
-export const noteUses=(note,usage)=>noteClauses(note).reduce((n,c)=>n+(usage.get(c)??0),0);
-export const leastUsedFirst=(notes,usage)=>notes.map(note=>({note,uses:noteUses(note,usage)})).sort((a,b)=>a.uses-b.uses);

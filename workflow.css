@@ -1235,19 +1235,25 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 /* 本案常見土層快選（老闆 12-22）。 */
 .drilling-preset-row { margin: 8px 0 4px; }
 .drilling-preset-row[hidden] { display: none; }
-.drilling-preset-notes { display: grid; gap: 6px; margin-top: 6px; max-height: 52vh; overflow-y: auto; }
-.drilling-preset-notes:empty { display: none; }
-.drilling-preset-notes .drilling-chip { display: block; padding: 8px 12px !important; border-radius: 12px !important; font-weight: 500; line-height: 1.4; }
 .drilling-preset-title { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--brand, #1a4a3c); }
 
-.drilling-note-uses { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; opacity: .7; }
+
+/* 固定分級詞逐項點選（老闆 12-24）。 */
+.drilling-grades { display: grid; gap: 6px; margin-top: 8px; }
+.drilling-grades[hidden] { display: none; }
+.drilling-grade { display: grid; grid-template-columns: 68px 1fr; align-items: center; gap: 6px; }
+.drilling-grade > span { font-size: 14px; font-weight: 650; }
+.drilling-grade .drilling-chips { margin: 0; }
+.drilling-grade-ref { margin: 0 0 4px; padding: 8px 10px; border-left: 3px solid var(--brand, #1a4a3c); background: var(--surface-2); font-size: 14px; line-height: 1.5; }
+.drilling-grade-how summary { padding: 6px 0; font-size: 14px; }
+.drilling-grade-how p { margin: 0 0 6px; font-size: 14px; line-height: 1.5; }
+#drillingLayerForm #drillingGradesToggle { min-height: 36px; margin-top: 6px; font-size: 14px; }
 
 /* 分層表單：備註自動長高到看得到全文，其他按鈕縮小讓出空間（老闆 12-22）。 */
 #drillingLayerForm .drilling-chip-group { margin-bottom: 6px; }
 #drillingLayerForm .drilling-chip-title, #drillingLayerForm .drilling-preset-title { margin-bottom: 2px; font-size: 13px; }
 #drillingLayerForm .drilling-chips { gap: 5px; }
 #drillingLayerForm .drilling-chips .drilling-chip { min-height: 34px !important; padding: 3px 7px !important; gap: 4px; font-size: 14px; }
-#drillingLayerForm #drillingPresetNotes .drilling-chip { padding: 8px 12px !important; }
 #drillingLayerForm .drilling-swatch { width: 14px; height: 14px; }
 #drillingLayerForm .drilling-copy-row { margin-bottom: 6px; }
 #drillingLayerForm .drilling-copy-row button { min-height: 36px; font-size: 14px; }
