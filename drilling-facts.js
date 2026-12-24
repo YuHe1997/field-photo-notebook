@@ -106,17 +106,19 @@ const presetFacet=clause=>{
  // 遺物只收「未見…」這種通用說法；見到陶片要現場寫清楚。
  return key==='遺物'&&!/未見/.test(clause)?null:key??null;
 };
-export function layerPresets(holes,{min=2}={}){
+// distanceOf(孔)＝離正在記的這孔幾公尺（不知道就回 null）；有給就由近到遠排（老闆 12-24），沒有距離的排最後、照孔數。
+export function layerPresets(holes,{min=2,distanceOf=()=>null}={}){
  const groups=new Map();
- for(const h of Array.isArray(holes)?holes:[])for(const l of h?.layers??[]){
+ for(const h of Array.isArray(holes)?holes:[]){const m=distanceOf(h);for(const l of h?.layers??[]){
   const notation=l?.color?.notation,soil=String(l?.soil??'').trim();if(!notation||!soil)continue;
   const key=notation+'|'+soil;let g=groups.get(key);
   if(!g){g={key,color:l.color,soil,holes:new Set(),clauses:Object.fromEntries(PRESET_ORDER.map(k=>[k,[]]))};groups.set(key,g);}
-  g.holes.add(h.id);
+  g.holes.add(h.id);if(Number.isFinite(m)&&!(g.near?.m<=m))g.near={holeNo:h.holeNo,m};
   for(const c of presetClauses(l.note)){const k=presetFacet(c);if(k&&!g.clauses[k].includes(c))g.clauses[k].push(c);}
- }
+ }}
+ const far=g=>g.near?Math.round(g.near.m):Infinity;
  return [...groups.values()].map(g=>({...g,count:g.holes.size,holes:undefined})).filter(g=>g.count>=min)
-  .sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
+  .sort((a,b)=>(far(a)===far(b)?0:far(a)-far(b))||b.count-a.count||a.key.localeCompare(b.key));
 }
 // 專業片語庫（老闆 12-22：快捷土層要更多元、更專業，不只自己寫過的話）。
 // 每個「特性」有偵測用詞和一組同義的專業寫法；一類土層的句子裡出現哪些特性，才會用那些特性的寫法，
@@ -203,3 +205,13 @@ export function layerNoteOptions(preset,{count=12,random=Math.random,exclude=[]}
  for(let tries=0;tries<count*20&&notes.size<count;tries++){const note=composeLayerNote(preset,{random});if(note&&!old.has(note))notes.add(note);}
  return [...notes];
 }
+// 描述用過幾次（老闆 12-24：越常選的排越下面，免得每孔寫得一樣）。描述是好幾句隨機接成的，整段幾乎不會重複，所以逐句數：
+// 直接數本案各層備註裡出現幾次，不另存計數，以前的紀錄也算，改掉或刪掉的備註不算。
+const noteClauses=note=>[...new Set(String(note??'').split(/[，,。；;！!？?\n]+/).map(c=>c.trim()).filter(Boolean))];
+export function phraseUsage(holes){
+ const usage=new Map();
+ for(const h of Array.isArray(holes)?holes:[])for(const l of h?.layers??[])for(const c of noteClauses(l?.note))usage.set(c,(usage.get(c)??0)+1);
+ return usage;
+}
+export const noteUses=(note,usage)=>noteClauses(note).reduce((n,c)=>n+(usage.get(c)??0),0);
+export const leastUsedFirst=(notes,usage)=>notes.map(note=>({note,uses:noteUses(note,usage)})).sort((a,b)=>a.uses-b.uses);

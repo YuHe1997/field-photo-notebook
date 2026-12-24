@@ -97,6 +97,12 @@ export function toTwd97({latitude,longitude}){
 export const distanceTo=(from,to)=>Math.hypot(to.x-from.x,to.y-from.y);
 const COMPASS=['北','東北','東','東南','南','西南','西','西北'];
 export const directionTo=(from,to)=>COMPASS[Math.round(((Math.atan2(to.x-from.x,to.y-from.y)*180/Math.PI+360)%360)/45)%8];
+// 一孔在哪裡：GNSS 打點最準，其次孔位表上同孔號的點，再其次照片的手機定位（photoAt 給經緯度）；都沒有就是 null。
+export const planByNo=points=>new Map((points??[]).map(p=>[holeKey(p.no),p]));
+export function holeSpot(hole,planned,photoAt=()=>null){
+ const at=gnssPoint(hole)??planned.get(holeKey(hole.holeNo));if(at)return {x:at.x,y:at.y};
+ const photo=photoAt(hole);return photo?toTwd97(photo):null;
+}
 export const nearestPoint=(points,at)=>points.reduce((best,p)=>!best||distanceTo(at,p)<distanceTo(at,best)?p:best,null);
 
 // Each planned point with the hole record that carries its number. This phone's own record wins over the progress the CSV brought. Two records with one number: the finished one, then the latest.

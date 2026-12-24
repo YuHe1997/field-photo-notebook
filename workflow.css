@@ -1237,8 +1237,10 @@ body[data-groups="off"] :is(header nav [data-tab="groups"], #compose, .photo-com
 .drilling-preset-row[hidden] { display: none; }
 .drilling-preset-notes { display: grid; gap: 6px; margin-top: 6px; max-height: 52vh; overflow-y: auto; }
 .drilling-preset-notes:empty { display: none; }
-.drilling-preset-notes .drilling-chip { padding: 8px 12px !important; border-radius: 12px !important; font-weight: 500; line-height: 1.4; }
+.drilling-preset-notes .drilling-chip { display: block; padding: 8px 12px !important; border-radius: 12px !important; font-weight: 500; line-height: 1.4; }
 .drilling-preset-title { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--brand, #1a4a3c); }
+
+.drilling-note-uses { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; opacity: .7; }
 
 /* 分層表單：備註自動長高到看得到全文，其他按鈕縮小讓出空間（老闆 12-22）。 */
 #drillingLayerForm .drilling-chip-group { margin-bottom: 6px; }
