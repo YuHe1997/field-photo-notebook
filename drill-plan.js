@@ -73,6 +73,13 @@ export function readGnssHeight(raw,geoidM){
  const value=Number(numbers[0]),ellipsoidal=Number.isFinite(geoidM)&&value>geoidM;
  return {value,ellipsoidal,elevation:Math.round((ellipsoidal?value-geoidM:value)*1000)/1000};
 }
+// A few holes go deeper than the rest (12-24: finds near A187 lay below the usual target). The project's own list wins over an already
+// imported plan that still carries the old target, but never makes a hole shallower; the cautious depth grows by the same difference.
+export function aimFor(point,no,{targetM,holeTargets}={}){
+ const key=holeKey(no),deeper=key?Object.entries(holeTargets??{}).find(([name])=>holeKey(name)===key)?.[1]:undefined,now=point?.target??targetM;
+ if(deeper===undefined||now<=deeper)return point;
+ return {...point,target:deeper,...Number.isFinite(point?.depth)&&Number.isFinite(now)?{depth:point.depth+Math.round((now-deeper)*100)}:{}};
+}
 // How deep to drill: down to the target elevation, to the millimetre; the boss rounds it himself (12-22). The elevation typed on the hole wins over
 // the plan's; with neither, the plan's own cautious depth. An impossible depth is a wrong elevation (GNSS ellipsoidal height reads about 20 m high here).
 // An older plan without a target column, or a hole that is not on the plan, uses the project's own target.

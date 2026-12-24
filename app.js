@@ -57,7 +57,7 @@ import {isHeif,heifToJpeg,jpegName,canDecode,describeFormat} from './heic.js';
 import {importFiles,nativeCameraFields,locateOnce} from './photo-import.js';
 import {AREA_DATA} from './area-data.js';
 import {createAreaMatcher,areaReferenceText} from './area-reference.js';
-import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight,splitGnssScan,gnssPoint,isSurveyed,PLAN_FILTERS,holesOffPlan,progressCsv,planByNo,holeSpot} from './drill-plan.js';import {createProgressSync,localStates,readProgress,emptyProgress,normalizeCode,withLive,othersByHole,otherText,inTheWay,collisions,teamLines,clock,TEAMS} from './progress-sync.js';
+import {parsePlan,storePlan,readPlan,planStatus,planCounts,findPoint,nearestPoint,distanceTo,directionTo,toTwd97,bearingTo,screenHeading,smoothHeading,turnAngle,turnText,arrived,drillDepth,holeKey,readGnssHeight,splitGnssScan,gnssPoint,isSurveyed,PLAN_FILTERS,holesOffPlan,progressCsv,planByNo,holeSpot,aimFor} from './drill-plan.js';import {createProgressSync,localStates,readProgress,emptyProgress,normalizeCode,withLive,othersByHole,otherText,inTheWay,collisions,teamLines,clock,TEAMS} from './progress-sync.js';
 import {readGnssScreen,warmOcr,closeOcr,storeOcrOffline} from './gnss-ocr.js';
 import {createDrillMap} from './drill-map.js';
 import {initAutoGrow} from './form-fit.js';
@@ -1471,7 +1471,7 @@ async function sharePlanProgress(){
  if(!drillPlan)return;
  const now=new Date(),two=n=>String(n).padStart(2,'0'),name=`孔位進度_${projectInfo(currentProject).shortName}_${now.getFullYear()}${two(now.getMonth()+1)}${two(now.getDate())}_${two(now.getHours())}${two(now.getMinutes())}.csv`;
  const points=planPoints(),counts=planCounts(points),off=holesOffPlan(points,drillingHoles).length;
- const file=new File([progressCsv(points,{dateOf:h=>h.workDay,depthOf:holeDepth})],name,{type:'text/csv'}),say=how=>{$('planStatus').textContent=`${how}：完成 ${counts.done}、鑽探中 ${counts.drilling}、未鑽 ${counts.todo}${off?`。另有 ${off} 孔的孔號不在圖上，沒有放進去`:''}`;};
+ const file=new File([progressCsv(points.map(p=>aimFor(p,p.no,projectInfo(currentProject))),{dateOf:h=>h.workDay,depthOf:holeDepth})],name,{type:'text/csv'}),say=how=>{$('planStatus').textContent=`${how}：完成 ${counts.done}、鑽探中 ${counts.drilling}、未鑽 ${counts.todo}${off?`。另有 ${off} 孔的孔號不在圖上，沒有放進去`:''}`;};
  try{if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:name});say('已交出進度');return;}}catch(error){if(error.name==='AbortError')return;}
  downloadBlob(file,name);say('已下載進度 CSV');
 }
@@ -1508,7 +1508,7 @@ function renderPlan(){
  planGoal=planMe?points.find(p=>p.no===planSelected)??nearestPoint(planFilter==='all'?points.filter(p=>p.state==='todo'):shown,planMe):null;drillMap.setTarget(planGoal?.no??null);renderPlanGuide();
  const box=$('planPick'),point=points.find(p=>p.no===planSelected);
  if(!point){box.replaceChildren(text('p','點圖上的孔，可以看孔號、座標和進度。'));return;}
- const depth=drillDepth(point,point.hole?.elevation,projectInfo(currentProject).targetM);
+ const depth=drillDepth(aimFor(point,point.no,projectInfo(currentProject)),point.hole?.elevation,projectInfo(currentProject).targetM);
  const go=text('button',point.hole?'打開這孔的紀錄':`開 ${point.no} 的鑽探紀錄`);go.type='button';go.id='planOpen';
  const claim=progress?.state&&!point.hole&&(point.state==='todo'||point.ownClaim)?text('button',point.ownClaim?`取消占孔 ${point.no}`:`我們要鑽 ${point.no}（先占孔）`):null;if(claim){claim.type='button';claim.id='planClaim';claim.onclick=()=>toggleClaim(point.no);}
  go.onclick=()=>{if(point.hole)openDrillingHole(point.hole.id);else runDrilling(()=>openNewHole(point.no));};
@@ -1690,7 +1690,7 @@ function gnssPlaceText(hole){
 function renderDrillTarget(){
  const hole=drillingHole(),box=$('drillingTarget');if(!hole)return;
  const result=$('drillingGnssResult'),typed=hole.gnss||hole.elevation,read=readGnssHeight(typed,projectInfo(currentProject).geoidM);
- const key=holeKey(hole.holeNo),d=drillDepth(key?drillPlan?.points.find(p=>holeKey(p.no)===key):undefined,hole.elevation,projectInfo(currentProject).targetM);box.hidden=!d;
+ const key=holeKey(hole.holeNo),d=drillDepth(aimFor(key?drillPlan?.points.find(p=>holeKey(p.no)===key):undefined,hole.holeNo,projectInfo(currentProject)),hole.elevation,projectInfo(currentProject).targetM);box.hidden=!d;
  const place=gnssPlaceText(hole);
  result.textContent=(place?place+'\n':'')+(!typed?place?'高度還沒填。':'填好會自動換算海拔和建議深度。不想打字就按「拍儀器螢幕」，會自動讀出座標和高度。'
   :!read?'讀不出高度，請只留一個數字，例如 28.62。'
